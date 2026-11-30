@@ -146,3 +146,67 @@ test('ciclo completo: pesquisa, filtros, edição, substituição, eliminação'
   assert.equal((await s({ q: 'videovigilancia' })).total, 0);
   assert.equal((await j(`/api/documents/${b.doc.id}`)).status, 404);
 });
+
+test('favoritos, acessos recentes, relacionados, histórico, termos, lote e exportação', async () => {
+  const a = await ingest('artigo-responsabilidade-civil.pdf', { keywords: ['responsabilidade civil', 'ia'], category: 'Civil' });
+  const b = await ingest('acordao-stj.pdf', { keywords: ['Responsabilidade Civil'], category: 'civil', author: 'Maria Helena Antunes' });
+  const c = await ingest('decreto-lei-exemplo.txt', { keywords: ['legislação'], category: 'Outro' });
+
+  // acessos recentes e favoritos
+  await j(`/api/documents/${b.doc.id}`);
+  assert.equal((await send('PUT', `/api/documents/${a.doc.id}/favorite`, { favorite: true })).body.favorite, true);
+  let st = (await j('/api/stats')).body;
+  assert.equal(st.recentlyAccessed[0].id, b.doc.id);
+  assert.deepEqual(st.favorites.map((x) => x.id), [a.doc.id]);
+  assert.deepEqual((await s({ favorite: '1' })).results.map((x) => x.id), [a.doc.id]);
+
+  // relacionados: palavra-chave e categoria partilhadas (sem acentos/caixa), nunca o próprio nem não relacionados
+  const rel = (await j(`/api/documents/${a.doc.id}/related`)).body;
+  assert.equal(rel[0].id, b.doc.id);
+  assert.ok(!rel.some((x) => x.id === a.doc.id || x.id === c.doc.id));
+  assert.ok(rel[0].shared.keywords.length && rel[0].shared.authors.length);
+
+  // histórico
+  await send('POST', '/api/history', { q: 'cláusula penal' });
+  await send('POST', '/api/history', { q: 'rgpd' });
+  await send('POST', '/api/history', { q: 'Cláusula Penal' });
+  assert.deepEqual((await j('/api/history')).body, ['Cláusula Penal', 'rgpd']);
+  await j('/api/history', { method: 'DELETE' });
+  assert.deepEqual((await j('/api/history')).body, []);
+
+  // renomear / fundir palavra-chave mantém pesquisa coerente
+  const rn = await send('POST', '/api/terms/rename', { kind: 'keyword', from: 'ia', to: 'inteligência artificial' });
+  assert.equal(rn.body.updated, 1);
+  assert.ok((await s({ keywords: 'inteligencia artificial' })).results.some((x) => x.id === a.doc.id));
+  assert.equal((await send('POST', '/api/terms/rename', { kind: 'keyword', from: 'ia', to: '' })).status, 400);
+  const cats = (await j('/api/terms?kind=category')).body;
+  assert.equal(cats.find((x) => x.value.toLowerCase() === 'civil').n, 2);
+  await send('POST', '/api/terms/rename', { kind: 'category', from: 'Outro', to: 'Legislação geral' });
+  assert.equal((await s({ category: 'legislação geral' })).total, 1);
+  assert.equal((await send('POST', '/api/terms/delete', { kind: 'keyword', term: 'legislação' })).body.updated, 1);
+
+  // lote
+  const ids = [a.doc.id, b.doc.id, c.doc.id];
+  assert.equal((await send('POST', '/api/bulk', { ids, action: 'addTag', value: 'revisto' })).body.updated, 3);
+  assert.equal((await s({ tagIs: 'revisto' })).total, 3);
+  assert.equal((await send('POST', '/api/bulk', { ids: [b.doc.id], action: 'setCategory', value: 'Penal' })).body.updated, 1);
+  assert.equal((await send('POST', '/api/bulk', { ids: [], action: 'delete' })).status, 400);
+  assert.equal((await send('POST', '/api/bulk', { ids, action: 'xpto' })).status, 400);
+
+  // exportação
+  const csv = await (await fetch(`${base}/api/export?format=csv&ids=${a.doc.id}`)).text();
+  assert.match(csv, /Responsabilidade Civil/);
+  const bib = await (await fetch(`${base}/api/export?format=bibtex&ids=${a.doc.id}`)).text();
+  assert.match(bib, /^@article\{antunes2023_\d+,/);
+  const ris = await (await fetch(`${base}/api/export?format=ris&natureIs=Jurisprudência`)).text();
+  assert.match(ris, /TY {2}- CASE/);
+  assert.equal((await fetch(`${base}/api/export?format=pdf`)).status, 400);
+
+  // pré-visualização de carregamento pendente
+  const up = (await j('/api/uploads', { method: 'POST', body: form([['p.txt', sample('decreto-lei-exemplo.txt')]]) })).body[0];
+  assert.match(await (await fetch(`${base}/api/uploads/${up.uploadId}/preview`)).text(), /Código Civil/);
+
+  // eliminar em lote apaga ficheiros
+  assert.equal((await send('POST', '/api/bulk', { ids: [c.doc.id], action: 'delete' })).body.updated, 1);
+  assert.equal((await j(`/api/documents/${c.doc.id}`)).status, 404);
+});

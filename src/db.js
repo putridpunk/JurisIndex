@@ -53,6 +53,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
 );
 `);
 
+/* migrações incrementais (bases de dados já existentes continuam válidas) */
+{
+  const cols = db.prepare('PRAGMA table_info(documents)').all().map((c) => c.name);
+  if (!cols.includes('favorite')) db.exec('ALTER TABLE documents ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('last_accessed_at')) db.exec("ALTER TABLE documents ADD COLUMN last_accessed_at TEXT NOT NULL DEFAULT ''");
+  db.exec(`CREATE TABLE IF NOT EXISTS search_history (
+    id INTEGER PRIMARY KEY, q TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)`);
+}
+
 /* ---------- helpers ---------- */
 export function norm(s) {
   return String(s ?? '')
@@ -115,6 +124,8 @@ const publicRow = (r, t) => ({
   textLength: r.text_len,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  favorite: !!r.favorite,
+  lastAccessedAt: r.last_accessed_at || '',
   keywords: t.keywords,
   tags: t.tags,
   authors: t.authors,
@@ -278,6 +289,11 @@ export function search(p = {}) {
     where.push('d.category = ? COLLATE NOCASE');
     args.push(p.category);
   }
+  if (p.favorite) where.push('d.favorite = 1');
+  if (p.ids) {
+    where.push(`d.id IN (${p.ids.map(() => '?').join(',')})`);
+    args.push(...p.ids);
+  }
   if (p.authorIs) termFilter('author', p.authorIs);
   if (p.keywordIs) termFilter('keyword', p.keywordIs);
   if (p.tagIs) termFilter('tag', p.tagIs);
@@ -303,7 +319,7 @@ export function search(p = {}) {
   else if (SORTS[p.sort]) orderSql = `${SORTS[p.sort]} ${dir}, d.id DESC`;
   else orderSql = useFts ? 'rank ASC, d.id DESC' : 'd.created_at DESC, d.id DESC';
 
-  const pageSize = Math.min(Math.max(parseInt(p.pageSize) || 20, 1), 100);
+  const pageSize = p.unlimited ? 1_000_000 : Math.min(Math.max(parseInt(p.pageSize) || 20, 1), 100);
   const page = Math.max(parseInt(p.page) || 1, 1);
 
   const sel = useFts
@@ -334,14 +350,127 @@ export function stats() {
     .prepare(`SELECT CASE WHEN nature='' THEN 'Sem classificação' ELSE nature END AS nature, count(*) AS n
               FROM documents GROUP BY nature ORDER BY n DESC`)
     .all();
-  const recent = db.prepare('SELECT id FROM documents ORDER BY created_at DESC, id DESC LIMIT 8').all();
-  const t = termsOf(recent.map((r) => r.id));
+  const list = (sql) => {
+    const rows = db.prepare(sql).all();
+    const t = termsOf(rows.map((r) => r.id));
+    return rows.map((r) => publicRow(r, t.get(r.id)));
+  };
   return {
     total: total.n,
     bytes: total.bytes,
     byNature,
-    recent: recent.map((r) => publicRow(getRow(r.id), t.get(r.id))),
+    recent: list('SELECT * FROM documents ORDER BY created_at DESC, id DESC LIMIT 6'),
+    recentlyAccessed: list("SELECT * FROM documents WHERE last_accessed_at <> '' ORDER BY last_accessed_at DESC LIMIT 6"),
+    favorites: list('SELECT * FROM documents WHERE favorite = 1 ORDER BY title_sort LIMIT 6'),
+    favoriteCount: db.prepare('SELECT count(*) n FROM documents WHERE favorite = 1').get().n,
   };
+}
+
+/* ---------- acessos, favoritos, relacionados ---------- */
+export function touchAccessed(id) {
+  db.prepare('UPDATE documents SET last_accessed_at = ? WHERE id = ?').run(now(), id);
+}
+
+export function setFavorite(ids, value) {
+  const st = db.prepare('UPDATE documents SET favorite = ? WHERE id = ?');
+  return tx(() => ids.reduce((n, id) => n + Number(st.run(value ? 1 : 0, id).changes), 0));
+}
+
+export function related(id, limit = 6) {
+  const base = getRow(id);
+  if (!base) return [];
+  const W = { author: 3, keyword: 2, tag: 1 };
+  const rows = db
+    .prepare(
+      `SELECT t2.doc_id AS id, t.kind, t.term FROM terms t
+       JOIN terms t2 ON t2.kind = t.kind AND t2.norm = t.norm AND t2.doc_id <> t.doc_id
+       WHERE t.doc_id = ?`,
+    )
+    .all(id);
+  const map = new Map();
+  const get = (i) => map.get(i) ?? map.set(i, { score: 0, authors: [], keywords: [], tags: [], category: false }).get(i);
+  for (const r of rows) {
+    const o = get(r.id);
+    o.score += W[r.kind];
+    o[r.kind === 'author' ? 'authors' : r.kind === 'keyword' ? 'keywords' : 'tags'].push(r.term);
+  }
+  if (base.category) {
+    for (const r of db.prepare('SELECT id FROM documents WHERE category = ? COLLATE NOCASE AND id <> ?').all(base.category, id)) {
+      const o = get(r.id);
+      o.score += 2;
+      o.category = true;
+    }
+  }
+  const top = [...map.entries()].sort((a, b) => b[1].score - a[1].score || b[0] - a[0]).slice(0, limit);
+  const t = termsOf(top.map(([i]) => i));
+  return top.map(([i, o]) => ({ ...publicRow(getRow(i), t.get(i)), shared: { authors: o.authors, keywords: o.keywords, tags: o.tags, category: o.category ? base.category : '' } }));
+}
+
+/* ---------- histórico de pesquisas ---------- */
+export function addHistory(q) {
+  q = String(q ?? '').trim().slice(0, 200);
+  if (!q) return;
+  tx(() => {
+    db.prepare('DELETE FROM search_history WHERE q = ? COLLATE NOCASE').run(q);
+    db.prepare('INSERT INTO search_history (q, created_at) VALUES (?, ?)').run(q, now());
+    db.prepare('DELETE FROM search_history WHERE id NOT IN (SELECT id FROM search_history ORDER BY id DESC LIMIT 30)').run();
+  });
+}
+export const getHistory = (n = 10) => db.prepare('SELECT q FROM search_history ORDER BY id DESC LIMIT ?').all(n).map((r) => r.q);
+export const clearHistory = () => db.prepare('DELETE FROM search_history').run();
+
+/* ---------- gestão de palavras-chave, etiquetas e categorias ---------- */
+export function listTerms(kind) {
+  if (kind === 'category') return db.prepare("SELECT min(category) AS value, count(*) AS n FROM documents WHERE category <> '' GROUP BY category COLLATE NOCASE ORDER BY value COLLATE NOCASE").all();
+  return db.prepare('SELECT min(term) AS value, count(*) AS n FROM terms WHERE kind = ? GROUP BY norm ORDER BY norm').all(kind);
+}
+
+export function renameTerm(kind, from, to) {
+  to = String(to ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!to) throw new Error('Indique o novo nome.');
+  return tx(() => {
+    if (kind === 'category') {
+      return Number(db.prepare('UPDATE documents SET category = ? WHERE category = ? COLLATE NOCASE').run(to, from).changes);
+    }
+    const ids = db.prepare('SELECT doc_id FROM terms WHERE kind = ? AND norm = ?').all(kind, norm(from)).map((r) => r.doc_id);
+    for (const id of ids) {
+      db.prepare('DELETE FROM terms WHERE doc_id = ? AND kind = ? AND norm = ?').run(id, kind, norm(from));
+      db.prepare('INSERT OR IGNORE INTO terms (doc_id, kind, term, norm) VALUES (?,?,?,?)').run(id, kind, to, norm(to));
+      reindex(id);
+    }
+    return ids.length;
+  });
+}
+
+export function deleteTerm(kind, term) {
+  return tx(() => {
+    if (kind === 'category') {
+      return Number(db.prepare("UPDATE documents SET category = '' WHERE category = ? COLLATE NOCASE").run(term).changes);
+    }
+    const ids = db.prepare('SELECT doc_id FROM terms WHERE kind = ? AND norm = ?').all(kind, norm(term)).map((r) => r.doc_id);
+    db.prepare('DELETE FROM terms WHERE kind = ? AND norm = ?').run(kind, norm(term));
+    ids.forEach((id) => reindex(id));
+    return ids.length;
+  });
+}
+
+/* ---------- ações em lote ---------- */
+export function bulkAddTerm(ids, kind, term) {
+  term = String(term ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!term) throw new Error('Indique o valor a adicionar.');
+  return tx(() => {
+    for (const id of ids) {
+      db.prepare('INSERT OR IGNORE INTO terms (doc_id, kind, term, norm) VALUES (?,?,?,?)').run(id, kind, term, norm(term));
+      reindex(id);
+    }
+    return ids.length;
+  });
+}
+
+export function bulkSetCategory(ids, category) {
+  const c = String(category ?? '').trim().slice(0, 120);
+  const st = db.prepare('UPDATE documents SET category = ?, updated_at = ? WHERE id = ?');
+  return tx(() => ids.reduce((n, id) => n + Number(st.run(c, now(), id).changes), 0));
 }
 
 export function facets() {

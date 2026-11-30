@@ -4,36 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JurisIndex — Biblioteca jurídica</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2322324d'/%3E%3Cpath d='M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10' stroke='%23e8d9b5' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2322324d'/%3E%3Cpath d='M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10' stroke='%23e8d9b5' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip" href="#view">Saltar para o conteúdo</a>
   <aside class="sidebar">
     <a class="brand" href="#/">
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#e8d9b5"/><path d="M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10" stroke="#22324d" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="5" fill="#e8d9b5"/><path d="M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10" stroke="#22324d" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>Juris<b>Index</b></span>
     </a>
-    <nav>
-      <a href="#/" data-nav="/"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Painel</a>
-      <a href="#/library" data-nav="/library"><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 5.5l3.7-1 3 14.5-3.7 1z" transform="translate(-1 0)"/></svg>Biblioteca</a>
-      <a href="#/search" data-nav="/search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>Pesquisa avançada</a>
-      <a href="#/upload" data-nav="/upload"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>Carregar</a>
+    <nav aria-label="Navegação principal">
+      <a href="#/" data-nav="/">Painel</a>
+      <a href="#/library" data-nav="/library">Biblioteca</a>
+      <a href="#/library?favorite=1" data-nav="/favorites">Favoritos</a>
+      <a href="#/search" data-nav="/search">Pesquisa avançada</a>
+      <a href="#/upload" data-nav="/upload">Adicionar documento</a>
+      <a href="#/organizar" data-nav="/organizar">Palavras-chave e categorias</a>
     </nav>
-    <p class="side-foot">Arquivo jurídico pessoal<br><small>Dados guardados localmente</small></p>
+    <p class="side-foot">Arquivo jurídico pessoal<br><small>Os dados ficam guardados neste computador.</small></p>
   </aside>
 
   <div class="main">
     <header class="topbar">
       <form id="topSearch" role="search" autocomplete="off">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
-        <input id="topQ" type="search" placeholder="Pesquisar por título, autor, palavra-chave ou conteúdo…   ( / )" aria-label="Pesquisar">
+        <label for="topQ" class="sr">Pesquisar na biblioteca</label>
+        <input id="topQ" type="search" placeholder="Pesquisar por título, autor, palavra-chave ou conteúdo">
+        <button class="btn primary">Pesquisar</button>
       </form>
-      <a class="btn primary" href="#/upload">+ Carregar documentos</a>
+      <a class="btn accent" href="#/upload">Adicionar documento</a>
     </header>
     <main id="view" tabindex="-1"></main>
   </div>
 
-  <div id="toasts" aria-live="polite"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
   <dialog id="dlg"></dialog>
   <script type="module" src="app.js"></script>
 </body>

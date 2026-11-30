@@ -66,20 +66,130 @@ function cleanMeta(b = {}, { requireTitle = true } = {}) {
 app.get('/api/stats', (req, res) => res.json(store.stats()));
 app.get('/api/facets', (req, res) => res.json({ ...store.facets(), suggestedNatures: NATURES }));
 
-app.get('/api/search', (req, res) => {
-  const q = req.query;
+function searchParams(q) {
   const str = (k) => (typeof q[k] === 'string' ? q[k].slice(0, 500) : '');
   const rawDate = (k) => (/^\d{4}(-\d{2}(-\d{2})?)?$/.test(str(k)) ? str(k) : '');
-  res.json(
-    store.search({
-      q: str('q'), title: str('title'), author: str('author'), keywords: str('keywords'),
-      description: str('description'), nature: str('nature'), content: str('content'),
-      natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
-      keywordIs: str('keywordIs'), tagIs: str('tagIs'),
-      from: rawDate('from'), to: rawDate('to'),
-      sort: str('sort'), order: str('order'), page: str('page'), pageSize: str('pageSize'),
-    }),
-  );
+  return {
+    q: str('q'), title: str('title'), author: str('author'), keywords: str('keywords'),
+    description: str('description'), nature: str('nature'), content: str('content'),
+    natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
+    keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1',
+    from: rawDate('from'), to: rawDate('to'),
+    sort: str('sort'), order: str('order'), page: str('page'), pageSize: str('pageSize'),
+  };
+}
+app.get('/api/search', (req, res) => res.json(store.search(searchParams(req.query))));
+
+/* ---------- favoritos, relacionados, histórico, termos, lote ---------- */
+const idList = (v) => {
+  const ids = [...new Set((Array.isArray(v) ? v : []).map(Number))];
+  if (!ids.length || ids.length > 5000 || ids.some((i) => !Number.isInteger(i) || i < 1)) throw httpErr(400, 'Selecione pelo menos um documento.');
+  return ids;
+};
+const KINDS = new Set(['keyword', 'tag', 'category']);
+const kindOf = (v) => {
+  if (!KINDS.has(v)) throw httpErr(400, 'Tipo inválido.');
+  return v;
+};
+
+app.put('/api/documents/:id/favorite', (req, res) => {
+  const id = idParam(req);
+  if (!store.setFavorite([id], !!req.body.favorite)) throw httpErr(404, 'Documento não encontrado.');
+  res.json({ favorite: !!req.body.favorite });
+});
+app.get('/api/documents/:id/related', (req, res) => res.json(store.related(idParam(req))));
+
+app.get('/api/history', (req, res) => res.json(store.getHistory()));
+app.post('/api/history', (req, res) => { store.addHistory(req.body.q); res.status(204).end(); });
+app.delete('/api/history', (req, res) => { store.clearHistory(); res.status(204).end(); });
+
+app.get('/api/terms', (req, res) => res.json(store.listTerms(kindOf(req.query.kind))));
+app.post('/api/terms/rename', (req, res) => {
+  try {
+    res.json({ updated: store.renameTerm(kindOf(req.body.kind), String(req.body.from ?? ''), req.body.to) });
+  } catch (e) {
+    throw e.status ? e : httpErr(400, e.message);
+  }
+});
+app.post('/api/terms/delete', (req, res) => res.json({ updated: store.deleteTerm(kindOf(req.body.kind), String(req.body.term ?? '')) }));
+
+app.post(
+  '/api/bulk',
+  wrap(async (req, res) => {
+    const ids = idList(req.body.ids);
+    const { action, value } = req.body;
+    try {
+      if (action === 'delete') {
+        let n = 0;
+        for (const id of ids) {
+          const stored = store.deleteDocument(id);
+          if (stored) { n++; await rm(path.join(FILES_DIR, stored)); }
+        }
+        return res.json({ updated: n });
+      }
+      if (action === 'favorite' || action === 'unfavorite') return res.json({ updated: store.setFavorite(ids, action === 'favorite') });
+      if (action === 'setCategory') return res.json({ updated: store.bulkSetCategory(ids, value) });
+      if (action === 'addTag') return res.json({ updated: store.bulkAddTerm(ids, 'tag', value) });
+      if (action === 'addKeyword') return res.json({ updated: store.bulkAddTerm(ids, 'keyword', value) });
+    } catch (e) {
+      throw e.status ? e : httpErr(400, e.message);
+    }
+    throw httpErr(400, 'Ação inválida.');
+  }),
+);
+
+/* ---------- exportação de informação bibliográfica ---------- */
+const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, '') || 'doc';
+const bibType = (n) => {
+  const k = norm(n);
+  if (k.startsWith('artigo')) return { bib: 'article', ris: 'JOUR' };
+  if (k.startsWith('capitulo')) return { bib: 'incollection', ris: 'CHAP' };
+  if (k.startsWith('livro')) return { bib: 'book', ris: 'BOOK' };
+  if (k.startsWith('dissertacao')) return { bib: 'mastersthesis', ris: 'THES' };
+  if (k.startsWith('tese')) return { bib: 'phdthesis', ris: 'THES' };
+  if (k.startsWith('legislacao')) return { bib: 'misc', ris: 'STAT' };
+  if (k.startsWith('jurisprudencia')) return { bib: 'misc', ris: 'CASE' };
+  return { bib: 'misc', ris: 'GEN' };
+};
+const bibEsc = (s) => String(s).replace(/[{}]/g, '').replace(/\s+/g, ' ');
+const toBibtex = (d) => {
+  const t = bibType(d.nature);
+  const first = (d.authors[0] || 'anon').split(',')[0].trim().split(/\s+/).pop();
+  const f = [['title', d.title], ['author', d.authors.join(' and ')], ['year', d.date.slice(0, 4)],
+    [t.bib === 'article' ? 'journal' : 'howpublished', d.source], ['keywords', d.keywords.join(', ')],
+    ['abstract', d.description], ['note', [d.nature, d.category].filter(Boolean).join(' · ')]]
+    .filter(([, v]) => v).map(([k, v]) => `  ${k} = {${bibEsc(v)}}`);
+  return `@${t.bib}{${slug(first)}${d.date.slice(0, 4)}_${d.id},\n${f.join(',\n')}\n}\n`;
+};
+const toRis = (d) =>
+  [`TY  - ${bibType(d.nature).ris}`, `TI  - ${d.title}`, ...d.authors.map((a) => `AU  - ${a}`),
+    d.date && `PY  - ${d.date.slice(0, 4)}`, d.date.length === 10 && `DA  - ${d.date.replaceAll('-', '/')}`,
+    d.source && `JO  - ${d.source}`, ...d.keywords.map((k) => `KW  - ${k}`), d.description && `AB  - ${d.description.replace(/\s+/g, ' ')}`,
+    d.nature && `N1  - ${d.nature}`, 'ER  - '].filter(Boolean).join('\r\n') + '\r\n';
+const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // evita injeção de fórmulas no Excel
+  return `"${s.replace(/"/g, '""')}"`;
+};
+const toCsv = (docs) =>
+  '﻿' + ['Título', 'Autor(es)', 'Natureza', 'Data', 'Fonte', 'Palavras-chave', 'Categoria', 'Etiquetas', 'Descrição', 'Ficheiro']
+    .map(csvCell).join(';') + '\r\n' +
+  docs.map((d) => [d.title, d.authors.join('; '), d.nature, d.date, d.source, d.keywords.join('; '), d.category, d.tags.join('; '), d.description, d.fileName].map(csvCell).join(';')).join('\r\n');
+
+app.get('/api/export', (req, res) => {
+  const format = String(req.query.format || 'csv');
+  if (!['csv', 'bibtex', 'ris'].includes(format)) throw httpErr(400, 'Formato de exportação inválido.');
+  const params = searchParams(req.query);
+  const ids = typeof req.query.ids === 'string' && req.query.ids ? idList(req.query.ids.split(',').map(Number)) : null;
+  const docs = store.search({ ...params, ids, unlimited: true, sort: params.sort || 'title', order: params.order || 'asc' }).results;
+  if (!docs.length) throw httpErr(404, 'Não há documentos para exportar.');
+  const [body, type, ext] =
+    format === 'bibtex' ? [docs.map(toBibtex).join('\n'), 'application/x-bibtex', 'bib']
+    : format === 'ris' ? [docs.map(toRis).join(''), 'application/x-research-info-systems', 'ris']
+    : [toCsv(docs), 'text/csv', 'csv'];
+  res.set('Content-Type', `${type}; charset=utf-8`);
+  res.set('Content-Disposition', contentDisposition('attachment', `jurisindex-referencias.${ext}`));
+  res.send(body);
 });
 
 /* ---------- carregamento em duas fases: análise → confirmação ---------- */
@@ -109,7 +219,7 @@ app.post(
       } catch (e) {
         await rm(f.path);
         if (!(e instanceof FileError)) console.error(e);
-        out.push({ fileName, error: e instanceof FileError ? e.message : 'Erro ao processar o ficheiro.' });
+        out.push({ fileName, error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro. Experimente abri-lo e guardá-lo de novo.' });
       }
     }
     res.json(out);
@@ -128,6 +238,32 @@ app.delete(
     await rm(p);
     await rm(p + '.json');
     res.status(204).end();
+  }),
+);
+
+/* pré-visualização de um carregamento ainda não guardado */
+app.get(
+  '/api/uploads/:id/preview',
+  wrap(async (req, res) => {
+    const p = tmpPath(req.params.id);
+    let meta;
+    try {
+      meta = JSON.parse(await fs.readFile(p + '.json', 'utf8'));
+      await fs.access(p);
+    } catch {
+      throw httpErr(404, 'O carregamento já não está disponível.');
+    }
+    if (meta.ext === 'pdf') {
+      res.set('Content-Type', 'application/pdf');
+      res.set('Content-Disposition', contentDisposition('inline', meta.fileName));
+      return res.sendFile(p);
+    }
+    let body;
+    if (meta.ext === 'docx') body = await docxToHtml(p).catch(() => '<p>Pré-visualização indisponível.</p>');
+    else body = meta.text.split(/\n{2,}/).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('');
+    res.set('Content-Type', 'text/html; charset=utf-8');
+    res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
+    res.send(`<!doctype html><meta charset="utf-8"><style>${PREVIEW_CSS}</style>${body}`);
   }),
 );
 
@@ -163,9 +299,10 @@ app.post(
 );
 
 app.get('/api/documents/:id', (req, res) => {
-  const d = store.getDocument(idParam(req));
-  if (!d) throw httpErr(404, 'Documento não encontrado.');
-  res.json(d);
+  const id = idParam(req);
+  if (!store.getRow(id)) throw httpErr(404, 'Documento não encontrado.');
+  store.touchAccessed(id); // alimenta "consultados recentemente"
+  res.json(store.getDocument(id));
 });
 
 app.put('/api/documents/:id', (req, res) => {
@@ -283,7 +420,7 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Pedido inválido.' });
   const status = err.status || 500;
   if (status >= 500) console.error(err);
-  res.status(status).json({ error: status >= 500 ? 'Erro interno do servidor.' : err.message });
+  res.status(status).json({ error: status >= 500 ? 'Ocorreu um problema inesperado. Tente novamente; se persistir, reinicie a aplicação.' : err.message });
 });
 
 /* limpeza de carregamentos abandonados (>24 h) */
