@@ -1,27 +1,64 @@
 import fs from 'node:fs/promises';
 import mammoth from 'mammoth';
 import JSZip from 'jszip';
+import yauzl from 'yauzl';
 import WordExtractor from 'word-extractor';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { chunkPlain } from './util.js';
+import { htmlToText, rtfToText, parseEml } from './textconv.js';
 
+export const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'bmp'];
+const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp' };
 export const TYPES = {
   pdf: { mime: 'application/pdf', label: 'PDF' },
   docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word' },
   doc: { mime: 'application/msword', label: 'Word 97-2003' },
   txt: { mime: 'text/plain; charset=utf-8', label: 'Texto' },
+  rtf: { mime: 'application/rtf', label: 'RTF' },
+  odt: { mime: 'application/vnd.oasis.opendocument.text', label: 'OpenDocument' },
+  html: { mime: 'text/html; charset=utf-8', label: 'Página web' },
+  htm: { mime: 'text/html; charset=utf-8', label: 'Página web' },
+  eml: { mime: 'message/rfc822', label: 'E-mail' },
+  ...Object.fromEntries(IMAGE_EXTS.map((e) => [e, { mime: IMG_MIME[e], label: 'Imagem' }])),
 };
+export const SUPPORTED_LIST = 'PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mail (EML) ou imagem (JPG, PNG, WEBP, BMP)';
+
 export const MAX_CONTENT_CHARS = 8_000_000;
+export const MAX_PDF_PAGES = 3000;            // páginas indexadas por PDF (o resto é ignorado com aviso)
+export const MAX_ZIP_FILE_BYTES = 250 * 1024 * 1024;
+export const MAX_UNZIPPED_BYTES = 1.5 * 1024 ** 3; // proteção contra "zip bombs"
+export const MAX_TXT_BYTES = 40 * 1024 * 1024;
 
 export class FileError extends Error {}
+
+/** Lê a lista de entradas de um zip sem descomprimir (para validar e limitar o tamanho). */
+function zipEntries(filePath) {
+  return new Promise((resolve, reject) => {
+    yauzl.open(filePath, { lazyEntries: true, autoClose: true }, (err, zip) => {
+      if (err) return reject(new FileError('O ficheiro está corrompido.'));
+      const names = new Set();
+      let total = 0;
+      zip.on('entry', (e) => {
+        names.add(e.fileName);
+        total += e.uncompressedSize;
+        if (total > MAX_UNZIPPED_BYTES) { zip.close(); return reject(new FileError('O conteúdo do ficheiro é demasiado grande para ser processado.')); }
+        zip.readEntry();
+      });
+      zip.on('end', () => resolve({ names, total }));
+      zip.on('error', () => reject(new FileError('O ficheiro está corrompido.')));
+      zip.readEntry();
+    });
+  });
+}
 
 /** Valida a extensão e os "magic bytes" — não confia apenas no nome do ficheiro. */
 export async function validateFile(filePath, originalName) {
   const ext = (originalName.split('.').pop() || '').toLowerCase();
-  if (!TYPES[ext]) throw new FileError(`Formato ".${ext}" não suportado. Use PDF, DOCX, DOC ou TXT.`);
+  if (!TYPES[ext]) throw new FileError(`Formato ".${ext}" não suportado. Use ${SUPPORTED_LIST}.`);
   const fh = await fs.open(filePath, 'r');
-  let head;
+  let head, size;
   try {
+    size = (await fh.stat()).size;
     head = Buffer.alloc(8192);
     const { bytesRead } = await fh.read(head, 0, 8192, 0);
     head = head.subarray(0, bytesRead);
@@ -30,19 +67,21 @@ export async function validateFile(filePath, originalName) {
   }
   if (!head.length) throw new FileError('O ficheiro está vazio.');
   const bad = () => new FileError(`O conteúdo do ficheiro não corresponde ao formato .${ext} (ficheiro corrompido ou renomeado).`);
+  const starts = (...bytes) => head.subarray(0, bytes.length).equals(Buffer.from(bytes));
   if (ext === 'pdf' && !head.subarray(0, 1024).includes('%PDF-')) throw bad();
-  if (ext === 'doc' && !head.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))) throw bad();
-  if (ext === 'docx') {
-    if (!head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) throw bad();
-    try {
-      const zip = await JSZip.loadAsync(await fs.readFile(filePath));
-      if (!zip.file('word/document.xml')) throw bad();
-    } catch (e) {
-      if (e instanceof FileError) throw e;
-      throw bad();
-    }
+  if (ext === 'doc' && !starts(0xd0, 0xcf, 0x11, 0xe0)) throw bad();
+  if (ext === 'docx' || ext === 'odt') {
+    if (!starts(0x50, 0x4b, 0x03, 0x04)) throw bad();
+    if (size > MAX_ZIP_FILE_BYTES) throw new FileError('O ficheiro é demasiado grande (máximo 250 MB para este formato).');
+    const { names } = await zipEntries(filePath);
+    if (!names.has(ext === 'docx' ? 'word/document.xml' : 'content.xml')) throw bad();
   }
-  if (ext === 'txt' && head.includes(0)) throw bad();
+  if (ext === 'rtf' && !head.subarray(0, 5).equals(Buffer.from('{\\rtf'))) throw bad();
+  if ((ext === 'png' && !starts(0x89, 0x50, 0x4e, 0x47)) || ((ext === 'jpg' || ext === 'jpeg') && !starts(0xff, 0xd8, 0xff)) ||
+      (ext === 'bmp' && !starts(0x42, 0x4d)) || (ext === 'webp' && !(head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WEBP'))) throw bad();
+  if (['txt', 'html', 'htm', 'eml'].includes(ext) && head.includes(0)) throw bad();
+  if ((ext === 'html' || ext === 'htm') && !head.toString('latin1').includes('<')) throw bad();
+  if (ext === 'eml' && !/^(received|from|subject|date|mime-version|return-path|message-id|to):/im.test(head.toString('latin1'))) throw bad();
   return { ext, mime: TYPES[ext].mime };
 }
 
@@ -74,7 +113,8 @@ async function parsePdf(filePath) {
   try {
     const pages = [];
     let chars = 0;
-    for (let i = 1; i <= pdf.numPages; i++) {
+    const last = Math.min(pdf.numPages, MAX_PDF_PAGES);
+    for (let i = 1; i <= last; i++) {
       let t = '';
       if (chars < MAX_CONTENT_CHARS) {
         const page = await pdf.getPage(i);
@@ -87,7 +127,7 @@ async function parsePdf(filePath) {
       pages.push(t);
     }
     const meta = await pdf.getMetadata().catch(() => null);
-    return { pages, info: meta?.info || {}, numPages: pdf.numPages };
+    return { pages, info: meta?.info || {}, numPages: pdf.numPages, truncated: pdf.numPages > last };
   } finally {
     await task.destroy();
   }
@@ -96,6 +136,20 @@ async function parsePdf(filePath) {
 function pdfDate(s) {
   const m = /D:(\d{4})(\d{2})?(\d{2})?/.exec(s || '');
   return m ? [m[1], m[2], m[3]].filter(Boolean).join('-') : '';
+}
+
+async function readTextFile(filePath, warnings) {
+  const fh = await fs.open(filePath, 'r');
+  try {
+    const { size } = await fh.stat();
+    const n = Math.min(size, MAX_TXT_BYTES);
+    const buf = Buffer.alloc(n);
+    await fh.read(buf, 0, n, 0);
+    if (size > MAX_TXT_BYTES) warnings.push('O ficheiro de texto é muito grande: só os primeiros 40 MB foram indexados.');
+    return decodeText(buf);
+  } finally {
+    await fh.close();
+  }
 }
 
 /**
@@ -107,6 +161,7 @@ export async function extractText(filePath, ext) {
   const info = {};
   let pages = [];
   let paged = false;
+  let ocrOnly = false;
   try {
     if (ext === 'pdf') {
       const data = await parsePdf(filePath);
@@ -116,6 +171,11 @@ export async function extractText(filePath, ext) {
       info.author = data.info.Author;
       info.created = pdfDate(data.info.CreationDate);
       info.pages = data.numPages;
+      if (data.truncated) warnings.push(`Este PDF tem ${data.numPages} páginas; só as primeiras ${MAX_PDF_PAGES} foram indexadas.`);
+    } else if (IMAGE_EXTS.includes(ext)) {
+      pages = [''];
+      ocrOnly = true;
+      info.pages = 1;
     } else {
       let text = '';
       if (ext === 'docx') {
@@ -130,20 +190,43 @@ export async function extractText(filePath, ext) {
             info.created = (g('dcterms:created') || '').slice(0, 10);
           }
         } catch {}
+      } else if (ext === 'odt') {
+        const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+        const xml = (await zip.file('content.xml')?.async('string')) || '';
+        text = xml.replace(/<\/text:(p|h)>/g, '\n').replace(/<text:(tab|s)\/?>/g, ' ').replace(/<[^>]+>/g, '')
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+        const meta = (await zip.file('meta.xml')?.async('string')) || '';
+        const g = (tag) => new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(meta)?.[1]?.trim();
+        info.title = g('dc:title');
+        info.author = g('dc:creator') || g('meta:initial-creator');
+        info.created = (g('meta:creation-date') || '').slice(0, 10);
       } else if (ext === 'doc') {
         text = (await new WordExtractor().extract(filePath)).getBody();
+      } else if (ext === 'rtf') {
+        text = rtfToText(decodeText(await fs.readFile(filePath)));
+      } else if (ext === 'html' || ext === 'htm') {
+        const h = htmlToText(await readTextFile(filePath, warnings));
+        text = h.text; info.title = h.title; info.author = h.author; info.created = h.date;
+      } else if (ext === 'eml') {
+        const m = parseEml(decodeText(await fs.readFile(filePath)));
+        text = [m.subject && `Assunto: ${m.subject}`, m.from && `De: ${m.from}`, m.to && `Para: ${m.to}`, m.date && `Data: ${m.date}`, '', m.text].filter((x) => x !== undefined).join('\n');
+        info.title = m.subject; info.author = m.from; info.created = m.date;
+        warnings.push('Os anexos do e-mail não são guardados; apenas o texto da mensagem.');
       } else {
-        text = decodeText(await fs.readFile(filePath));
+        text = await readTextFile(filePath, warnings);
       }
       pages = chunkPlain(cleanText(text));
     }
   } catch (e) {
+    if (e instanceof FileError) throw e;
     throw new FileError(`Não foi possível ler o ficheiro (${e.message || 'formato inválido'}). Pode estar corrompido ou protegido por palavra-passe.`);
   }
   const text = pages.join('\n\n').trim();
   const totalChars = pages.reduce((n, p) => n + p.length, 0);
-  const needsOcr = ext === 'pdf' && info.pages > 0 && totalChars / info.pages < 40;
-  if (totalChars < 20) {
+  const needsOcr = ocrOnly || (ext === 'pdf' && info.pages > 0 && totalChars / Math.min(info.pages, MAX_PDF_PAGES) < 40);
+  if (ocrOnly) {
+    warnings.push('Esta imagem não tem texto selecionável. O OCR pode ler o texto da imagem.');
+  } else if (totalChars < 20) {
     warnings.push(
       ext === 'pdf'
         ? 'Este PDF não tem texto selecionável (provavelmente foi digitalizado). Pode torná-lo pesquisável com OCR.'

@@ -2,27 +2,39 @@ import path from 'node:path';
 import * as store from './db.js';
 import { FILES_DIR } from './db.js';
 import { ocrPool, extractPool } from './pool.js';
+import { IMAGE_EXTS } from './extract.js';
+import { OCR_LANGS } from './ocr.js';
 
-/* ---------- fila de OCR (um documento de cada vez, em segundo plano) ---------- */
+/* ---------- fila de OCR (em segundo plano; vários documentos em paralelo se o computador permitir) ---------- */
 const queue = [];
-let running = false;
+const langsFor = new Map();
+let active = 0;
 
-export function enqueueOcr(id) {
+export function getOcrLangs() {
+  try {
+    const l = JSON.parse(store.getSetting('ocrLangs') || '["por"]');
+    const ok = l.filter((x) => OCR_LANGS[x]);
+    return ok.length ? ok : ['por'];
+  } catch {
+    return ['por'];
+  }
+}
+
+export function enqueueOcr(id, langs) {
   const row = store.getRow(id);
-  if (!row || row.ext !== 'pdf' || queue.includes(id)) return false;
+  if (!row || !(row.ext === 'pdf' || IMAGE_EXTS.includes(row.ext)) || queue.includes(id)) return false;
+  if (langs?.length) langsFor.set(id, langs);
   store.setOcr(id, 'pending');
   queue.push(id);
   pump();
   return true;
 }
 
-async function pump() {
-  if (running) return;
-  running = true;
-  try {
-    while (queue.length) await runOcr(queue.shift());
-  } finally {
-    running = false;
+function pump() {
+  while (active < ocrPool.size && queue.length) {
+    const id = queue.shift();
+    active++;
+    runOcr(id).finally(() => { active--; pump(); });
   }
 }
 
@@ -32,19 +44,23 @@ async function runOcr(id) {
   store.setOcr(id, 'running', 'a preparar');
   try {
     const existing = store.getPages(id);
-    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), existing }, (p) => store.setOcr(id, 'running', `${p.done} de ${p.total} páginas`));
-    store.setPages(id, pages, { ocrStatus: 'done' });
+    const langs = langsFor.get(id) || getOcrLangs();
+    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), ext: row.ext, existing, langs }, (p) =>
+      store.setOcr(id, 'running', `${p.done} de ${p.total} ${p.total === 1 ? 'página' : 'páginas'}`));
+    store.setPages(id, pages, { ocrStatus: 'done', paged: row.ext === 'pdf' });
   } catch (e) {
     console.error('OCR falhou para o documento', id, e.message);
     store.setOcr(id, 'failed', String(e.message).slice(0, 200));
+  } finally {
+    langsFor.delete(id);
   }
 }
 
 /** Retoma o OCR interrompido (ex.: a aplicação foi fechada a meio). */
 export function resumeOcr() {
-  store.pendingOcr().forEach(enqueueOcr);
+  store.pendingOcr().forEach((id) => enqueueOcr(id));
 }
-export const ocrQueueLength = () => queue.length + (running ? 1 : 0);
+export const ocrQueueLength = () => queue.length + active;
 
 /* ---------- reanálise de PDF (recupera os números de página em bibliotecas antigas) ---------- */
 export const reextract = { running: false, done: 0, total: 0 };
@@ -66,4 +82,24 @@ export async function reextractAll() {
     reextract.running = false;
   })();
   return true;
+}
+
+/* ---------- tarefas de fundo: artigos/termos de bibliotecas anteriores e manutenção periódica ---------- */
+export function startBackground() {
+  const step = () => {
+    try {
+      if (store.backfillDerived(10) > 0) return setTimeout(step, 50).unref();
+    } catch (e) {
+      console.error('Cálculo em segundo plano falhou:', e.message);
+    }
+  };
+  setTimeout(step, 3000).unref();
+  const weekly = () => {
+    const last = store.getSetting('lastMaintenance');
+    if (!last || Date.now() - new Date(last) > 7 * 864e5) {
+      try { store.maintain(); } catch (e) { console.error('Manutenção falhou:', e.message); }
+    }
+  };
+  setTimeout(weekly, 60_000).unref();
+  setInterval(weekly, 12 * 3600_000).unref();
 }

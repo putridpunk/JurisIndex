@@ -38,7 +38,7 @@ export function ptVariants(word) {
   const out = new Set([w]);
   if (w.length >= 4) {
     const rules = [
-      [/oes$/, 'ao'], [/aes$/, 'ao'], [/aos$/, 'ao'], [/ais$/, 'al'], [/eis$/, 'el'], [/ois$/, 'ol'],
+      [/oes$/, 'ao'], [/aes$/, 'ao'], [/aos$/, 'ao'], [/ais$/, 'al'], [/eis$/, 'el'], [/ois$/, 'ol'], [/uis$/, 'ul'], [/is$/, 'il'],
       [/ns$/, 'm'], [/res$/, 'r'], [/zes$/, 'z'], [/ses$/, 's'],
     ];
     let matched = false;
@@ -48,4 +48,42 @@ export function ptVariants(word) {
     if (!matched && w.endsWith('s') && !w.endsWith('ss')) out.add(w.slice(0, -1));
   }
   return [...out];
+}
+
+export const STOPWORDS = new Set(
+  `a o as os um uma uns umas de do da dos das em no na nos nas por para com sem sob sobre entre ate apos ante e ou mas que se como mais menos muito muita muitos muitas
+  ao aos pelo pela pelos pelas este esta estes estas esse essa esses essas aquele aquela isto isso aquilo seu sua seus suas nao sim ser foi sao era tem ter
+  ha foram sera serao pode podem deve devem quando onde qual quais quem cujo cuja ja tambem so apenas ainda assim entao porque pois contudo todavia porem
+  the and of to in is that for with as by on at from this are be or an not it which was were has have had their its into than also such
+  artigo artigos numero pagina paginas ponto alinea capitulo seccao titulo`
+    .split(/\s+/)
+    .map(norm),
+);
+
+/** Termos mais frequentes (letras, 4+ caracteres, sem palavras vazias) para "documentos semelhantes". */
+export function topTerms(text, n = 80) {
+  const counts = new Map();
+  for (const w of text.slice(0, 400000).toLowerCase().match(/\p{L}{4,}/gu) || []) {
+    const k = norm(w);
+    if (!STOPWORDS.has(k)) counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return [...counts.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, n);
+}
+
+/** Distância de Damerau-Levenshtein limitada: devolve > max assim que ultrapassa o limite. */
+export function editDistance(a, b, max = 2) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    let rowMin = Infinity;
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      rowMin = Math.min(rowMin, d[i][j]);
+    }
+    if (rowMin > max) return max + 1;
+  }
+  return d[a.length][b.length];
 }

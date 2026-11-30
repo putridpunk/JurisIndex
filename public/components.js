@@ -13,9 +13,15 @@ export function docList(items, empty, meta = (d) => [d.nature, d.author, fmtDate
 /* ---------- paginação ---------- */
 export function pager(r, base) {
   if (r.total === 0) return '';
-  const link = (p) => `#${base.path}?${qs({ ...base.params, page: p })}`;
+  const clean = { ...base.params };
+  delete clean.cursor; delete clean.cdir;
+  const link = (p) => `#${base.path}?${qs({ ...clean, page: p })}`;
+  // seguinte/anterior usam um cursor (rápido mesmo em listas enormes); primeira/última usam a posição
+  const seek = (p, cursor, dir) => `#${base.path}?${qs({ ...clean, page: p, cursor, cdir: dir })}`;
+  const prev = r.prevCursor ? seek(r.page - 1, r.prevCursor, 'prev') : link(r.page - 1);
+  const next = r.nextCursor ? seek(r.page + 1, r.nextCursor, 'next') : link(r.page + 1);
   return `<nav class="pager" aria-label="Paginação"><span>${plural(r.total, 'documento', 'documentos')} · página ${r.page} de ${r.pages}</span>
-    <span class="btns">${r.page > 1 ? `<a class="btn" href="${link(1)}">Primeira</a><a class="btn" href="${link(r.page - 1)}">Anterior</a>` : ''}${r.page < r.pages ? `<a class="btn" href="${link(r.page + 1)}">Seguinte</a><a class="btn" href="${link(r.pages)}">Última</a>` : ''}</span></nav>`;
+    <span class="btns">${r.page > 1 ? `<a class="btn" href="${link(1)}">Primeira</a><a class="btn" href="${prev}">Anterior</a>` : ''}${r.page < r.pages ? `<a class="btn" href="${next}">Seguinte</a><a class="btn" href="${link(r.pages)}">Última</a>` : ''}</span></nav>`;
 }
 
 /* ---------- campo com sugestões (para listas muito grandes de autores, palavras-chave, etc.) ---------- */

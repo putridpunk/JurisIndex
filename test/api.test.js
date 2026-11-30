@@ -17,7 +17,9 @@ before(
       });
     }),
 );
-after(async () => { server.close(); server.closeAllConnections?.(); await closePools(); });
+after(async () => { server.close(); server.closeAllConnections?.(); await closePools();
+  try { fs.rmSync(process.env.JURIS_DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
+});
 
 const j = async (url, opts) => {
   const r = await fetch(base + url, opts);

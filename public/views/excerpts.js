@@ -1,0 +1,56 @@
+import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, fmtDate, fmtTs } from '../core.js';
+import { cite, STYLES } from '../cite.js';
+
+const STYLE_KEY = 'jurisindex.citeStyle';
+export const currentStyle = () => (STYLES[localStorage.getItem(STYLE_KEY)] ? localStorage.getItem(STYLE_KEY) : 'np405');
+export const rememberStyle = (s) => localStorage.setItem(STYLE_KEY, s);
+
+const asDoc = (x) => ({ title: x.title, authors: String(x.author || '').split(';').map((a) => a.trim()).filter(Boolean), nature: x.nature, date: x.date, source: x.source });
+
+/** Texto pronto a colar: “excerto” (p. N) + citação + comentário. */
+export function excerptText(x, style) {
+  const where = x.page ? ` (p. ${x.page})` : '';
+  return `“${x.quote}”${where}\n${cite(asDoc(x), style)}${x.note ? `\nComentário: ${x.note}` : ''}`;
+}
+
+export default async function excerpts({ params, live }) {
+  const q = params.q || '';
+  const list = await api('/excerpts?' + new URLSearchParams(q ? { q } : {}));
+  if (!live()) return;
+  let style = currentStyle();
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Excertos guardados</h1><p>Passagens que guardou dos documentos, com a página e a citação prontas a copiar. Para guardar um excerto, abra a ficha do documento e use “Guardar um excerto”.</p></div></div>
+    <form class="libbar" id="exSearch"><label class="sr" for="exq">Pesquisar nos excertos</label><input id="exq" type="search" value="${esc(q)}" placeholder="Pesquisar nos excertos…" autocomplete="off"><button class="btn primary">Pesquisar</button>
+      <label class="sr" for="exStyle">Estilo de citação</label><select id="exStyle">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
+      <button class="btn" type="button" id="exCopyAll" ${list.length ? '' : 'disabled'}>Copiar todos</button>
+      <button class="btn" type="button" id="exDown" ${list.length ? '' : 'disabled'}>Descarregar (.txt)</button></form>
+    ${list.length ? list.map((x) => `<article class="result excerpt" data-id="${x.id}">
+        <blockquote>“${esc(x.quote)}”</blockquote>
+        ${x.note ? `<p class="snip"><b>Comentário:</b> ${esc(x.note)}</p>` : ''}
+        <div class="r-meta"><a href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">${esc(x.title)}</a>${x.page ? `<span>· p. ${x.page}</span>` : ''}${x.author ? `<span>· ${esc(x.author)}</span>` : ''}${x.date ? `<span>· ${esc(fmtDate(x.date))}</span>` : ''}<span class="muted">· guardado a ${esc(fmtTs(x.createdAt))}</span></div>
+        <div class="actions"><button class="btn sm" data-copy="${x.id}">Copiar com citação</button>
+          <a class="btn sm" href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">Abrir no documento</a>
+          <button class="btn sm" data-edit="${x.id}">Editar</button><button class="btn sm danger" data-del="${x.id}">Apagar</button></div></article>`).join('')
+    : `<div class="card empty"><h2>${q ? 'Nenhum excerto encontrado' : 'Ainda não guardou excertos'}</h2><p>${q ? 'Experimente outros termos.' : 'Na ficha de um documento, escreva ou cole uma passagem e carregue em “Guardar excerto”.'}</p></div>`}`;
+  const byId = (id) => list.find((x) => String(x.id) === String(id));
+  $('#exSearch').onsubmit = (e) => { e.preventDefault(); location.hash = '#/excertos' + ($('#exq').value.trim() ? '?q=' + encodeURIComponent($('#exq').value.trim()) : ''); };
+  $('#exStyle').onchange = (e) => { style = e.target.value; rememberStyle(style); };
+  const copy = async (t, msg) => { try { await navigator.clipboard.writeText(t); toast(msg); } catch { toast('Não foi possível copiar automaticamente.', true); } };
+  $$('[data-copy]').forEach((b) => (b.onclick = () => copy(excerptText(byId(b.dataset.copy), style), 'Excerto copiado com a citação.')));
+  $('#exCopyAll').onclick = () => copy(list.map((x) => excerptText(x, style)).join('\n\n'), `${plural(list.length, 'excerto copiado', 'excertos copiados')}.`);
+  $('#exDown').onclick = () => {
+    const blob = new Blob([list.map((x) => excerptText(x, style)).join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    downloadBlob(blob, 'excertos.txt');
+  };
+  $$('[data-edit]').forEach((b) => (b.onclick = async () => {
+    const x = byId(b.dataset.edit);
+    const v = await dialog({ title: 'Editar excerto', ok: 'Guardar', fields: `<div class="field"><label for="e_q">Excerto</label><textarea id="e_q" name="quote" required>${esc(x.quote)}</textarea></div>
+      <div class="field"><label for="e_p">Página</label><input id="e_p" name="page" inputmode="numeric" value="${x.page || ''}"></div><div class="field"><label for="e_n">Comentário</label><textarea id="e_n" name="note">${esc(x.note)}</textarea></div>` });
+    if (!v?.quote.trim()) return;
+    try { await api('/annotations/' + x.id, jsonOpts('PUT', v)); toast('Excerto atualizado.'); refresh(); } catch (e) { toast(e.message, true); }
+  }));
+  $$('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!(await confirmDlg('Apagar este excerto?', 'O excerto é apagado; o documento não é afetado.', 'Apagar excerto'))) return;
+    await api('/annotations/' + b.dataset.del, { method: 'DELETE' }); toast('Excerto apagado.'); refresh();
+  }));
+}

@@ -1,14 +1,19 @@
-import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize } from '../core.js';
+import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, getSettings } from '../core.js';
 import { metaFields, bindMetaFields } from '../components.js';
 
-const SUPPORTED = /\.(pdf|docx|doc|txt)$/i;
+const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|jpg|jpeg|png|webp|bmp)$/i;
 
 export default async function uploadView() {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, DOCX, DOC e TXT. Pode escolher vários ficheiros de uma só vez.</p></div></div>
+    <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, Word (DOCX, DOC), TXT, RTF, ODT, páginas web guardadas (HTML), e-mails (EML) e imagens digitalizadas (JPG, PNG, WEBP, BMP). Pode escolher vários ficheiros de uma só vez.</p></div></div>
     <ol class="steps"><li>Escolha os ficheiros</li><li>Reveja os dados sugeridos</li><li>Guarde na biblioteca</li></ol>
     <label class="drop" id="drop" for="pick"><strong>Arraste os ficheiros para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
-    <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt">
+    <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.html,.htm,.eml,.jpg,.jpeg,.png,.webp,.bmp">
+    <section class="card" style="margin-top:18px" aria-labelledby="webH">
+      <h2 id="webH">Guardar uma página web</h2>
+      <p class="muted" style="margin:6px 0 14px">Cole o endereço de uma página (por exemplo, um acórdão ou um artigo online) ou de um PDF na internet. É guardada uma cópia só com o texto, para a poder consultar mesmo que a página mude.</p>
+      <form id="urlForm" class="libbar" style="margin:0"><label class="sr" for="urlIn">Endereço da página</label><input id="urlIn" type="url" placeholder="https://…" autocomplete="off" required><button class="btn primary">Guardar página</button></form>
+    </section>
     <section class="card" style="margin-top:18px" aria-labelledby="folderH">
       <h2 id="folderH">Importar uma pasta inteira</h2>
       <p class="muted" style="margin:6px 0 14px">Para bibliotecas já organizadas em pastas. Os documentos de todas as subpastas são guardados de uma vez, com os dados sugeridos, e pode revê-los depois. Também pode arrastar uma pasta para a zona acima. Para que isto aconteça sozinho, veja a <a href="#/manutencao">pasta vigiada</a>.</p>
@@ -26,6 +31,17 @@ export default async function uploadView() {
     else handleFiles([...e.dataTransfer.files]);
   });
   pick.onchange = () => { handleFiles([...pick.files]); pick.value = ''; };
+  $('#urlForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('#urlForm .btn');
+    btn.disabled = true; btn.textContent = 'A obter a página…';
+    try {
+      const u = await api('/uploads/url', jsonOpts('POST', { url: $('#urlIn').value.trim() }));
+      const f = await getFacets();
+      if (u.error) toast(u.error, true); else { addCard(u, f); updateSaveBar(); $('#urlIn').value = ''; }
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false; btn.textContent = 'Guardar página';
+  };
   $('#pickDir').onchange = (e) => {
     folderFlow([...e.target.files].map((file) => ({ file, rel: file.webkitRelativePath || file.name })));
     e.target.value = '';
@@ -125,6 +141,8 @@ export default async function uploadView() {
 
   /* ----- carregamento ficheiro a ficheiro, com revisão ----- */
   const cards = new Map();
+  let settings = { onlineLookup: false };
+  getSettings().then((x) => (settings = x)).catch(() => {});
   async function handleFiles(files) {
     if (!files.length) return;
     const note = document.createElement('div');
@@ -165,12 +183,17 @@ export default async function uploadView() {
           <span><b>Texto lido:</b> ${u.textLength.toLocaleString('pt-PT')} caracteres</span>
           ${s.identifiers?.length ? `<span><b>Identificadores detetados:</b> ${s.identifiers.map(esc).join('; ')}</span>` : ''}</div>
           ${u.needsOcr ? '<label class="check"><input type="checkbox" data-ocr checked> Ler o texto por OCR depois de guardar (torna o documento pesquisável)</label>' : ''}
+          ${s.doi && settings.onlineLookup ? '<div class="actions" style="margin-bottom:8px"><button type="button" class="btn" data-doi>Completar com o DOI (' + esc(s.doi) + ')</button></div>' : ''}
           <div class="actions"><button type="button" class="btn" data-prev>Ver pré-visualização</button> <button type="button" class="btn danger" data-x>Remover da lista</button></div>
           <div class="previewbox" hidden style="margin-top:14px"></div></fieldset>
           <div class="msg"></div></div>
       </div>`;
     const form = bindMetaFields(el, { keywords: s.keywords, tags: [] });
     $('form', el).onsubmit = (e) => e.preventDefault();
+    const doiBtn = $('[data-doi]', el);
+    if (doiBtn) doiBtn.onclick = async () => {
+      try { form.fill(await api('/lookup/doi', jsonOpts('POST', { doi: s.doi })), false); toast('Dados completados a partir do DOI. Reveja antes de guardar.'); } catch (err) { toast(err.message, true); }
+    };
     $('[data-prev]', el).onclick = (e) => {
       const box = $('.previewbox', el);
       if (box.hidden) { box.innerHTML = `<iframe title="Pré-visualização de ${esc(u.fileName)}" src="/api/uploads/${u.uploadId}/preview"></iframe>`; box.hidden = false; e.target.textContent = 'Ocultar pré-visualização'; }

@@ -6,6 +6,21 @@
   <title>JurisIndex — Biblioteca jurídica</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2322324d'/%3E%3Cpath d='M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10' stroke='%23e8d9b5' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- aplica já as preferências de acessibilidade (evita um "salto" visual ao abrir) -->
+  <script>
+    try {
+      var p = JSON.parse(localStorage.getItem('jurisindex.a11y') || 'null');
+      if (p) {
+        var r = document.documentElement;
+        r.style.setProperty('--scale', p.scale || 1);
+        ['font', 'theme', 'lh', 'ls', 'ws', 'width', 'tap', 'links', 'focus', 'motion'].forEach(function (k) {
+          var v = p[k];
+          var neutral = k === 'width' ? v === 'wide' : (k === 'lh' || k === 'ls' || k === 'ws') ? v === 'normal' : (v === 'default' || v === 'light' || v === 'normal' || v === 'wide');
+          if (v && !neutral) r.setAttribute('data-' + k, v);
+        });
+      }
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -21,12 +36,18 @@
       <a href="#/library?favorite=1" data-nav="/favorites">Favoritos</a>
       <a href="#/colecoes" data-nav="/colecoes">Coleções</a>
       <a href="#/search" data-nav="/search">Pesquisa avançada</a>
+      <a href="#/excertos" data-nav="/excertos">Excertos guardados</a>
+      <a href="#/artigos" data-nav="/artigos">Artigos citados</a>
       <a href="#/upload" data-nav="/upload">Adicionar documento</a>
       <a href="#/organizar" data-nav="/organizar">Palavras-chave e categorias</a>
       <a href="#/lixeira" data-nav="/lixeira">Lixeira</a>
       <a href="#/manutencao" data-nav="/manutencao">Manutenção</a>
     </nav>
-    <p class="side-foot">Arquivo jurídico pessoal<br><small>Os dados ficam guardados neste computador.</small></p>
+    <div class="side-foot">
+      <button class="btn sm sidebtn" id="a11yBtn" type="button">Acessibilidade e leitura</button>
+      <button class="btn sm sidebtn" id="quitBtn" type="button" hidden>Fechar o JurisIndex</button>
+      <p>Arquivo jurídico pessoal<br><small>Os dados ficam guardados neste computador.</small></p>
+    </div>
   </aside>
 
   <div class="main">
@@ -36,6 +57,7 @@
         <input id="topQ" type="search" placeholder="Pesquisar por título, autor, palavra-chave ou conteúdo">
         <button class="btn primary">Pesquisar</button>
       </form>
+      <button class="btn" id="a11yTop" type="button">Acessibilidade</button>
       <a class="btn accent" href="#/upload">Adicionar documento</a>
     </header>
     <main id="view" tabindex="-1"></main>

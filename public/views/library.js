@@ -1,7 +1,7 @@
-import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate } from '../core.js';
+import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, download } from '../core.js';
 import { pager, exportDialog, collectionDialog, suggestField, bindSuggest } from '../components.js';
 
-const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', category: 'Categoria', collection: 'Coleção', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
+const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
 const hasFilters = (params) => Object.keys(FILTER_LABELS).some((k) => params[k]);
 
 export default async function library({ params, live }) {
@@ -16,7 +16,7 @@ export default async function library({ params, live }) {
   const th = (key, label) => {
     const next = sort === key && order === 'asc' ? 'desc' : 'asc';
     const arrow = sort === key ? (order === 'asc' ? ' (A→Z)' : ' (Z→A)') : '';
-    return `<th class="${sort === key ? 'sorted' : ''}" ${sort === key ? `aria-sort="${order === 'asc' ? 'ascending' : 'descending'}"` : ''}><a href="#/library?${qs({ ...params, sort: key, order: next, page: '' })}" title="Ordenar por ${label.toLowerCase()}">${label}${arrow}</a></th>`;
+    return `<th class="${sort === key ? 'sorted' : ''}" ${sort === key ? `aria-sort="${order === 'asc' ? 'ascending' : 'descending'}"` : ''}><a href="#/library?${qs({ ...params, sort: key, order: next, page: '', cursor: '', cdir: '' })}" title="Ordenar por ${label.toLowerCase()}">${label}${arrow}</a></th>`;
   };
   const sel = (id, label, list, key, all = 'Todos') => `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-key="${key}">${options(list, params[key], all)}</select></div>`;
   const sortOpts = [['title:asc', 'Título (A→Z)'], ['title:desc', 'Título (Z→A)'], ['author:asc', 'Autor (A→Z)'], ['date:desc', 'Data (mais recente)'], ['date:asc', 'Data (mais antiga)'], ['added:desc', 'Adicionados recentemente'], ...(params.q ? [['relevance:asc', 'Relevância']] : [])];
@@ -24,8 +24,8 @@ export default async function library({ params, live }) {
   const title = col ? col.name : params.favorite ? 'Favoritos' : params.ocr ? 'Documentos sem texto pesquisável' : 'Biblioteca';
 
   const filterChips = Object.entries(FILTER_LABELS).filter(([k]) => params[k]).map(([k, l]) => {
-    const rest = { ...params }; delete rest[k]; delete rest.page;
-    const val = k === 'collection' ? col?.name || params[k] : params[k];
+    const rest = { ...params }; delete rest[k]; delete rest.page; delete rest.cursor; delete rest.cdir;
+    const val = k === 'collection' ? col?.name || params[k] : k === 'artigo' ? 'art. ' + params[k].split('~')[1] : params[k];
     return `<span class="chip">${k === 'favorite' || k === 'ocr' ? l : `${l}: ${esc(val)}`}<a href="#/library?${qs(rest)}">Remover filtro</a></span>`;
   });
 
@@ -69,7 +69,7 @@ export default async function library({ params, live }) {
       </section>
     </div>`;
 
-  const nav = (patch) => { const p = { ...params, ...patch }; delete p.page; go('/library', p); };
+  const nav = (patch) => { const p = { ...params, ...patch }; delete p.page; delete p.cursor; delete p.cdir; go('/library', p); };
   $$('.filters select').forEach((s) => (s.onchange = () => nav({ [s.dataset.key]: s.value })));
   const keyOf = { author: 'authorIs', keyword: 'keywordIs', tag: 'tagIs' };
   bindSuggest($('.filters'), (kind, value) => nav({ [keyOf[kind]]: value }));
@@ -101,7 +101,7 @@ export default async function library({ params, live }) {
       ${col ? '<button class="btn sm" data-b="removeFromCollection">Retirar desta coleção</button>' : ''}
       <button class="btn sm" data-b="addTag">Adicionar etiqueta</button><button class="btn sm" data-b="removeTag">Retirar etiqueta</button><button class="btn sm" data-b="addKeyword">Adicionar palavra-chave</button>
       <button class="btn sm" data-b="favorite">Marcar como favoritos</button><button class="btn sm" data-b="unfavorite">Retirar dos favoritos</button>
-      <button class="btn sm" data-b="export">Exportar seleção</button><button class="btn sm danger" data-b="delete">Enviar para a lixeira</button><button class="btn sm" data-b="clear">Limpar seleção</button></div>` : '';
+      <button class="btn sm" data-b="export">Exportar seleção</button><button class="btn sm" data-b="biblio">Bibliografia</button><button class="btn sm" data-b="share">Partilhar (pacote)</button><button class="btn sm danger" data-b="delete">Enviar para a lixeira</button><button class="btn sm" data-b="clear">Limpar seleção</button></div>` : '';
     const all = $('#selAll');
     if (all) { all.checked = n > 0 && $$('[data-sel]').every((c) => c.checked); all.indeterminate = n > 0 && !all.checked; }
     $$('[data-b]').forEach((b) => (b.onclick = () => bulk(b.dataset.b)));
@@ -110,6 +110,13 @@ export default async function library({ params, live }) {
     const ids = [...selected], n = plural(ids.length, 'documento', 'documentos');
     if (action === 'clear') { selected.clear(); $$('[data-sel]').forEach((c) => (c.checked = false)); return renderBulk(); }
     if (action === 'export') return exportDialog(n, { ids: ids.join(',') });
+    if (action === 'biblio') return go('/bibliografia', { ids: ids.join(',') });
+    if (action === 'share') {
+      const v = await dialog({ title: 'Partilhar como pacote', text: `Cria um ficheiro com os ${n} selecionados (documentos, fichas, notas e excertos) que outra pessoa pode importar no JurisIndex dela.`, ok: 'Criar pacote',
+        fields: '<div class="field"><label for="sh_name">Nome do pacote</label><input id="sh_name" name="name" maxlength="100" value="Documentos partilhados"></div><label class="check"><input type="checkbox" name="notes" value="1" checked> Incluir as minhas notas e excertos</label>' });
+      if (v) download('/api/share/export?' + qs({ ids: ids.join(','), name: v.name, notes: v.notes ? '1' : '0' }));
+      return;
+    }
     const body = { ids, action };
     if (action === 'delete') {
       if (!(await confirmDlg('Enviar para a lixeira?', `${n} ficarão na lixeira durante 30 dias e podem ser restaurados nesse prazo.`, `Enviar ${n} para a lixeira`))) return;

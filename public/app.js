@@ -1,5 +1,6 @@
 /* JurisIndex — frontend (módulos ES, sem dependências nem build) */
-import { view, $, $$, esc, hooks, go, remember } from './core.js';
+import { view, $, $$, esc, hooks, go, remember, api, getSettings, confirmDlg, jsonOpts } from './core.js';
+import { initA11y, openA11yDialog } from './a11y.js';
 import dashboard from './views/dashboard.js';
 import library from './views/library.js';
 import searchView from './views/search.js';
@@ -10,6 +11,13 @@ import collections from './views/collections.js';
 import trash from './views/trash.js';
 import duplicates from './views/duplicates.js';
 import maintenance from './views/maintenance.js';
+import excerpts from './views/excerpts.js';
+import articles from './views/articles.js';
+import review from './views/review.js';
+import bibliography from './views/bibliography.js';
+import diagnostics from './views/diagnostics.js';
+
+initA11y();
 
 const routes = [
   [/^\/?$/, dashboard, '/'],
@@ -21,6 +29,11 @@ const routes = [
   [/^\/lixeira$/, trash, '/lixeira'],
   [/^\/duplicados$/, duplicates, '/manutencao'],
   [/^\/manutencao$/, maintenance, '/manutencao'],
+  [/^\/diagnostico$/, diagnostics, '/manutencao'],
+  [/^\/excertos$/, excerpts, '/excertos'],
+  [/^\/artigos$/, articles, '/artigos'],
+  [/^\/rever$/, review, '/library'],
+  [/^\/bibliografia$/, bibliography, '/library'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 
@@ -65,5 +78,25 @@ $('#topSearch').addEventListener('submit', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $('#topQ').focus(); }
 });
+
+$('#a11yBtn').onclick = openA11yDialog;
+$('#a11yTop').onclick = openA11yDialog;
+
+// sinal de vida: a aplicação instalada fecha-se sozinha quando a janela é fechada e não há trabalho em curso
+let alive = true;
+setInterval(() => { if (alive) fetch('/api/ping').catch(() => {}); }, 20_000);
+
+// "Fechar o JurisIndex" só existe na versão instalada (a versão de desenvolvimento fecha-se no terminal)
+getSettings().then((s) => {
+  if (!s.installed) return;
+  const q = $('#quitBtn');
+  q.hidden = false;
+  q.onclick = async () => {
+    if (!(await confirmDlg('Fechar o JurisIndex?', 'As tarefas em curso (como a leitura OCR) serão interrompidas e retomadas da próxima vez que abrir a aplicação.', 'Fechar a aplicação', false))) return;
+    alive = false;
+    try { await api('/shutdown', jsonOpts('POST')); } catch { /* o servidor pode fechar antes de responder */ }
+    document.body.innerHTML = '<main style="max-width:560px;margin:15vh auto;padding:24px;font:1.1rem/1.6 system-ui,sans-serif;text-align:center"><h1 style="font-family:Georgia,serif">JurisIndex fechado</h1><p>A aplicação foi fechada. Já pode fechar esta janela.</p><p>Para voltar a trabalhar, abra o JurisIndex a partir do menu Iniciar ou do ambiente de trabalho.</p></main>';
+  };
+}).catch(() => {});
 
 route();

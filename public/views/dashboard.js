@@ -7,9 +7,11 @@ export default async function dashboard({ live }) {
   loading();
   const [s, f, hist] = await Promise.all([api('/stats'), getFacets(true), api('/history')]);
   if (!live()) return;
+  const toReview = (f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
   const backupOld = !s.lastBackup || Date.now() - new Date(s.lastBackup) > 30 * DAY;
   const notices = [
     s.total && backupOld ? `<div class="notice warn"><b>${s.lastBackup ? 'A última cópia de segurança tem mais de 30 dias.' : 'Ainda não fez nenhuma cópia de segurança.'}</b> Uma cópia protege a sua biblioteca se o computador avariar. <a class="btn sm" href="#/manutencao">Fazer cópia agora</a></div>` : '',
+    toReview ? `<div class="notice info">Tem ${plural(toReview, 'documento', 'documentos')} marcados “Por rever”. <a class="btn sm" href="#/rever">Rever um a um</a></div>` : '',
     s.ocrActive ? `<div class="notice info">A ler o texto de ${plural(s.ocrActive, 'documento digitalizado', 'documentos digitalizados')} (OCR) em segundo plano. Pode continuar a trabalhar. <a href="#/library?ocr=needed">Ver</a></div>` : '',
     s.ocrNeeded ? `<div class="notice warn">${plural(s.ocrNeeded, 'documento não tem', 'documentos não têm')} texto pesquisável (digitalizados). <a class="btn sm" href="#/manutencao">Aplicar OCR</a> <a href="#/library?ocr=needed">Ver quais</a></div>` : '',
   ].join('');

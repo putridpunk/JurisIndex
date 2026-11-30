@@ -10,7 +10,9 @@ const { app } = await import('../src/server.js');
 const { closePools } = await import('../src/pool.js');
 let server, base;
 before(() => new Promise((r) => { server = app.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); }); }));
-after(async () => { server.close(); server.closeAllConnections?.(); await closePools(); });
+after(async () => { server.close(); server.closeAllConnections?.(); await closePools();
+  try { fs.rmSync(process.env.JURIS_DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
+});
 
 const j = async (url, opts) => {
   const r = await fetch(base + url, opts);

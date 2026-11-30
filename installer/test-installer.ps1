@@ -1,0 +1,67 @@
+# Teste de ponta a ponta do instalador/desinstalador (instala numa pasta temporaria, sem atalhos).
+# Recusa-se a correr se ja existir uma biblioteca em %LOCALAPPDATA%\JurisIndex, para nao apagar dados reais.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$setup = (Get-ChildItem "$root\dist" -Filter 'JurisIndex-Setup-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+$dir = Join-Path $env:TEMP 'jx-install-test'
+$data = Join-Path $env:LOCALAPPDATA 'JurisIndex'
+$ocr = Join-Path $env:TEMP 'jurisindex-ocr'
+$regKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0B8C52-3D1A-4E7B-9C84-2A5D7E1B9F36}_is1'
+if (Test-Path $data) { throw "Ja existe $data - teste cancelado para nao apagar dados reais." }
+$script:fail = 0
+function Check($cond, $msg) { if ($cond) { Write-Host "  OK     $msg" } else { Write-Host "  FALHA  $msg" -ForegroundColor Red; $script:fail++ } }
+function Ping { try { (Invoke-RestMethod 'http://127.0.0.1:38417/api/ping' -TimeoutSec 2).ok } catch { $false } }
+function WaitFor($scriptBlock, $seconds) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $scriptBlock) { return $true }; Start-Sleep -Milliseconds 500 }; return $false }
+function Running { [bool](Get-Process JurisIndex -ErrorAction SilentlyContinue) }
+
+Write-Host '1) Instalar (silencioso)'
+$p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"", '/NOICONS', '/TASKS=""', "/LOG=`"$env:TEMP\jx-setup.log`"" -Wait -PassThru
+Check ($p.ExitCode -eq 0) "instalador terminou com codigo 0 (obtido $($p.ExitCode))"
+Check (Test-Path "$dir\JurisIndex.exe") 'JurisIndex.exe instalado'
+Check (Test-Path "$dir\app\src\server.js") 'ficheiros da aplicacao instalados'
+Check (Test-Path "$dir\app\node_modules\pdfjs-dist") 'dependencias instaladas'
+Check (Test-Path "$dir\unins000.exe") 'desinstalador criado'
+Check (Test-Path $regKey) 'entrada em "Aplicacoes e funcionalidades" criada'
+
+Write-Host '2) Arrancar (como o atalho: sem janela) e usar'
+$env:JURIS_NO_BROWSER = '1'; $env:JURIS_IDLE_MS = '12000'
+Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
+Check (WaitFor { Ping } 40) 'a aplicacao responde'
+Check (Running) 'processo JurisIndex.exe em execucao'
+$s = Invoke-RestMethod 'http://127.0.0.1:38417/api/settings'
+Check ($s.installed -eq $true) 'modo instalado ativo (botao "Fechar o JurisIndex")'
+$boundary = [guid]::NewGuid().ToString()
+$body = "--$boundary`r`nContent-Disposition: form-data; name=`"files`"; filename=`"teste.txt`"`r`nContent-Type: text/plain`r`n`r`nDocumento de teste sobre arrendamento urbano e renda mensal.`r`n--$boundary--`r`n"
+$up = Invoke-RestMethod 'http://127.0.0.1:38417/api/uploads' -Method Post -ContentType "multipart/form-data; boundary=$boundary" -Body $body
+$doc = Invoke-RestMethod 'http://127.0.0.1:38417/api/documents' -Method Post -ContentType 'application/json' -Body (@{ uploadId = $up[0].uploadId; title = 'Documento de teste' } | ConvertTo-Json)
+Check ($doc.id -ge 1) 'documento guardado na biblioteca'
+Check (Test-Path "$data\jurisindex.db") 'dados guardados em %LOCALAPPDATA%\JurisIndex'
+
+Write-Host '3) Desinstalar com a aplicacao aberta deve ser recusado'
+$u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+Check ($u.ExitCode -ne 0) "desinstalador recusou (codigo $($u.ExitCode))"
+Check ((Test-Path "$dir\JurisIndex.exe") -and (Test-Path "$data\jurisindex.db")) 'nada foi apagado'
+Check (Running) 'a aplicacao continua aberta'
+
+Write-Host '4) Fechar pelo atalho "Fechar o JurisIndex"'
+Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" stop"
+Check (WaitFor { -not (Ping) -and -not (Running) } 20) 'a aplicacao fechou'
+
+Write-Host '5) Fecho automatico quando ninguem usa a aplicacao'
+Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
+Check (WaitFor { Ping } 40) 'arrancou de novo'
+Check (WaitFor { -not (Running) } 90) 'fechou sozinha apos ficar sem atividade'
+Check (Test-Path "$data\jurisindex.db") 'os dados continuam guardados'
+
+Write-Host '6) Desinstalar com a aplicacao fechada apaga tudo'
+$u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+Check ($u.ExitCode -eq 0) "desinstalador terminou com codigo 0 (obtido $($u.ExitCode))"
+Start-Sleep -Seconds 2
+Check (-not (Test-Path $dir)) 'pasta da aplicacao apagada'
+Check (-not (Test-Path $data)) 'biblioteca (dados) apagada'
+Check (-not (Test-Path $ocr)) 'cache de OCR apagada'
+Check (-not (Test-Path $regKey)) 'entrada em "Aplicacoes e funcionalidades" removida'
+
+Remove-Item Env:JURIS_NO_BROWSER, Env:JURIS_IDLE_MS -ErrorAction SilentlyContinue
+if ($script:fail) { Write-Host "`n$($script:fail) verificacao(oes) falharam." -ForegroundColor Red; exit 1 }
+Write-Host "`nTodas as verificacoes passaram."

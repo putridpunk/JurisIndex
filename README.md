@@ -1,8 +1,18 @@
 # JurisIndex
 
-Biblioteca jurídica digital pessoal: carregue, classifique, pesquise (incluindo o texto integral de PDF/DOCX/DOC/TXT), consulte e reutilize documentos jurídicos.
+Biblioteca jurídica digital pessoal: carregue, classifique, pesquise (incluindo o texto integral dos ficheiros), consulte e reutilize documentos jurídicos.
 
-## Executar
+## Instalar (Windows)
+
+Execute `JurisIndex-Setup-<versão>.exe`. Instala só para o utilizador atual (sem palavra-passe de administrador), cria os atalhos «JurisIndex» e «Fechar o JurisIndex» no menu Iniciar (e, se quiser, no ambiente de trabalho) e abre a aplicação no browser. Não precisa de instalar mais nada.
+
+- **Fechar:** o botão «Fechar o JurisIndex» (na barra lateral) ou o atalho do menu Iniciar. A aplicação também se fecha sozinha cerca de 3 minutos depois de a janela ser fechada, se não houver trabalho em curso.
+- **Desinstalar:** «Aplicações e funcionalidades» do Windows, ou o atalho «Desinstalar o JurisIndex». **Só funciona com a aplicação fechada.** Apaga tudo: ficheiros da aplicação, **a biblioteca (documentos, fichas, notas, excertos)** e a cache de OCR, depois de uma confirmação explícita. Cópias de segurança guardadas noutras pastas não são apagadas — faça uma cópia antes (Manutenção).
+- Dados em `%LOCALAPPDATA%\JurisIndex`; aplicação em `%LOCALAPPDATA%\Programs\JurisIndex`.
+
+Para construir o instalador (precisa de [Inno Setup 6](https://jrsoftware.org/isinfo.php)): `npm run build:installer` → `dist\JurisIndex-Setup-<versão>.exe`. `installer\test-installer.ps1` testa instalação, bloqueio do desinstalador com a app aberta, fecho automático e remoção total.
+
+## Executar a partir do código
 
 ```
 npm install
@@ -13,34 +23,33 @@ Variáveis opcionais: `PORT`, `HOST` (por omissão `127.0.0.1`, apenas local), `
 
 ## O que faz
 
-- **Documentos:** carregar um a um (com revisão dos metadados sugeridos), em lote, ou importar pastas inteiras; pasta vigiada que importa sozinha; visualizar, descarregar, imprimir, substituir.
-- **Pesquisa:** título, autor, palavras-chave, natureza, descrição, notas e texto integral; ignora maiúsculas e acentos, aceita singular/plural, frases entre aspas e filtros combinados. Os resultados indicam a **página** do PDF onde o texto aparece e a ficha mostra todas as páginas com ocorrências.
-- **OCR:** PDF digitalizados são lidos por OCR (português) em segundo plano e passam a ser pesquisáveis.
-- **Organização:** categorias, etiquetas, palavras-chave, coleções (por processo/tema), favoritos, notas privadas, pesquisas guardadas e histórico, gestão de vocabulário.
-- **Jurídico:** reconhece diplomas (Decreto-Lei, Lei, Portaria, Regulamento…), números de processo e ECLI, e liga acórdãos e pareceres aos diplomas que citam e que existem na biblioteca. É heurístico: confirme sempre no documento.
-- **Citações** (NP 405, APA, OSCOLA) e exportação de referências (CSV, BibTeX, RIS).
-- **Segurança dos dados:** lixeira (30 dias), deteção de duplicados, cópia de segurança e restauro com um clique.
+- **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML) e imagens (JPG/PNG/WEBP/BMP). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
+- **Pesquisa:** título, autor, palavras-chave, natureza, descrição, notas e texto integral; ignora maiúsculas e acentos, aceita singular/plural, frases entre aspas e filtros; **"Quis dizer…?"** corrige gralhas com o vocabulário da biblioteca; favorece palavras que aparecem juntas. Os resultados indicam a **página** do PDF.
+- **OCR** (português, inglês, francês, espanhol): lê documentos digitalizados e imagens em segundo plano, endireita páginas tortas e ignora páginas em branco.
+- **Organização:** categorias, etiquetas, palavras-chave, coleções, favoritos, notas privadas, pesquisas guardadas, **revisão guiada** dos documentos importados, **histórico de alterações** de cada ficha.
+- **Jurídico:** reconhece diplomas, números de processo e ECLI; liga acórdãos e pareceres aos diplomas que citam; **índice de artigos citados** («artigo 483.º do Código Civil»); **documentos com texto semelhante**; excertos guardados com página e citação.
+- **Citações** (NP 405, APA, OSCOLA), **bibliografia** de uma coleção (imprimir, copiar ou Word) e exportação de referências (CSV, BibTeX, RIS).
+- **Partilha** com um colega: pacote `.jurisindex` (documentos, fichas, notas, excertos, texto já lido) importável noutra instalação, sem duplicar.
+- **Acessibilidade:** tamanho do texto até 220 %, tipos de letra (Atkinson Hyperlegible, **OpenDyslexic**, Lexend, serifa), temas (escuro, creme, **alto contraste**), espaçamento de linhas/letras/palavras, largura do texto, botões maiores, ligações sublinhadas, realce de foco, menos animações e **leitura em voz alta**. As preferências aplicam-se também à pré-visualização dos documentos.
+- **Segurança dos dados:** lixeira (30 dias), duplicados, **cópia automática incremental** para uma pasta (só copia o novo, guarda 7 versões, verifica), cópia completa em `.zip`, restauro, diagnóstico com registo de erros.
 
 ## Dados e cópias de segurança
 
-Tudo fica em `data/`: `jurisindex.db` (SQLite: metadados e índices) e `files/` (originais). Use **Manutenção → Criar cópia de segurança** (gera um `.zip` com tudo) e guarde-a fora do computador. O restauro não apaga a biblioteca atual: move-a para `data/_antes-do-restauro-…`.
-
-A criação/restauro de cópias, a pasta vigiada e a manutenção só são aceites a partir do próprio computador.
+Tudo fica numa pasta de dados: `jurisindex.db` (SQLite) e `files/` (originais). Use **Manutenção** para criar cópias e guarde-as fora do computador. O restauro nunca apaga a biblioteca atual: move-a para `_antes-do-restauro-…`. A criação/restauro de cópias, a pasta vigiada e a manutenção só são aceites a partir do próprio computador.
 
 ## Arquitetura
 
-- **Backend:** Node 22+ / Express, `node:sqlite` com FTS5 (`unicode61 remove_diacritics 2`, BM25 ponderado). Dois índices: `search_meta` (fichas e notas, pequeno, reescrito ao editar) e `search_pages` (texto integral, **uma linha por página**, nunca reescrito ao editar uma ficha).
-- **Tarefas pesadas fora do servidor:** leitura de PDF/Word numa *worker thread* e OCR (`tesseract.js` + dados em português, `@napi-rs/canvas` para desenhar as páginas) noutra, com fila e retoma após reinício.
-- **Extração:** `pdfjs-dist` (PDF), `mammoth` (DOCX), `word-extractor` (DOC), TXT com deteção UTF-8/Windows-1252.
-- **Carregamento em duas fases:** validação (extensão + assinatura), extração, sugestão de metadados e só depois guarda, após confirmação.
-- **Frontend:** SPA em JavaScript puro (módulos ES, sem build) em `public/`, com Inter e Lora incluídas localmente.
-- **Migração:** bibliotecas criadas por versões anteriores são migradas automaticamente ao arrancar. Use **Manutenção → Reanalisar PDF** para recuperar os números de página.
-- Sem autenticação: pensado para uso local. Não exponha `HOST` à rede sem um proxy com autenticação.
+- **Backend:** Node 22+ / Express, `node:sqlite` com FTS5 (`unicode61 remove_diacritics 2`, BM25 ponderado). `search_meta` (fichas e notas, reescrito ao editar) e `search_pages` (texto integral, **uma linha por página**). Paginação por cursor; vocabulário para correção de gralhas via `fts5vocab`.
+- **Tarefas pesadas fora do servidor:** leitura de ficheiros (limites de memória e de tempo) e OCR em *worker threads* com fila e retoma; vigilância de pastas por eventos do sistema.
+- **Segurança:** validação por assinatura dos ficheiros, limite contra *zip bombs*, pré-visualizações em *sandbox*, captura web que recusa endereços internos (incluindo redirecionamentos e DNS enganador).
+- **Frontend:** SPA em JavaScript puro (módulos ES, sem build), fontes locais.
+- **Migração:** bibliotecas de versões anteriores são migradas ao arrancar.
+- Sem autenticação: uso local. Não exponha `HOST` à rede sem um proxy com autenticação.
 
 ## Testes e desempenho
 
 ```
 npm run seed        # gera ficheiros de exemplo em ./samples (incluindo um PDF digitalizado)
-npm test
+npm test            # 33 testes (API, funcionalidades, unidades); corre também no GitHub Actions
 node scripts/bench.js 1500 10    # teste de carga: 1500 PDF de 10 páginas
 ```

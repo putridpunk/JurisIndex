@@ -6,14 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { FILES_DIR, TMP_DIR, splitKeywords } from './db.js';
-import { validateFile, docxToHtml, decodeText, FileError } from './extract.js';
+import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
 import { NATURES, suggestMetadata } from './suggest.js';
 import { analyzeFile, importPath, sha256File, rmFile, DATE_RE } from './ingest.js';
-import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll } from './jobs.js';
-import { streamBackup, restoreBackup } from './backup.js';
+import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll, startBackground } from './jobs.js';
+import { streamBackup, restoreBackup, startAutoBackup } from './backup.js';
 import { getWatchConfig, setWatchConfig, scanOnce, watchStatus, startWatcher } from './watch.js';
 import { toBibtex, toRis, toCsv } from './export.js';
+import { mountExtra } from './routes-extra.js';
+import { installLogging, log } from './log.js';
+import fsSync from 'node:fs';
 
 const MAX_MB = Number(process.env.JURIS_MAX_MB || 100);
 const TRASH_DAYS = 30;
@@ -26,6 +29,16 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '1mb' }));
+
+// atividade recente: a aplicação instalada fecha-se sozinha quando ninguém a usa
+const activity = { last: Date.now(), inflight: 0 };
+app.use((req, res, next) => {
+  activity.last = Date.now();
+  activity.inflight++;
+  res.on('close', () => { activity.inflight--; activity.last = Date.now(); });
+  next();
+});
+const IS_MAIN = process.argv[1] === fileURLToPath(import.meta.url);
 
 const upload = multer({ dest: TMP_DIR, limits: { fileSize: MAX_MB * 1024 * 1024, files: 50 } });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -74,7 +87,13 @@ function cleanMeta(b = {}, { requireTitle = true } = {}) {
 }
 
 /* ---------- consultas ---------- */
-app.get('/api/stats', (req, res) => res.json({ ...store.stats(), ocrQueue: ocrQueueLength() }));
+app.get('/api/stats', (req, res) => {
+  const st = store.stats();
+  let inc = null;
+  try { inc = JSON.parse(store.getSetting('lastIncrementalBackup') || 'null'); } catch { /* sem registo */ }
+  const dates = [st.lastBackup, inc?.ok ? inc.at : ''].filter(Boolean).sort();
+  res.json({ ...st, lastBackup: dates.at(-1) || '', ocrQueue: ocrQueueLength() });
+});
 app.get('/api/facets', (req, res) => res.json({ ...store.facets(), suggestedNatures: NATURES }));
 
 app.get('/api/terms', (req, res) => {
@@ -92,6 +111,7 @@ function searchParams(q) {
     natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
     keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1',
     collection: /^\d+$/.test(str('collection')) ? str('collection') : '', ocr: str('ocr'),
+    artigo: str('artigo'), cursor: str('cursor'), cdir: str('cdir') === 'prev' ? 'prev' : 'next', idsOnly: str('idsOnly') === '1', unlimited: str('idsOnly') === '1',
     from: rawDate('from'), to: rawDate('to'),
     sort: str('sort'), order: str('order'), page: str('page'), pageSize: str('pageSize'),
   };
@@ -104,28 +124,30 @@ const tmpPath = (id) => {
   return path.join(TMP_DIR, id);
 };
 
+/** Analisa um ficheiro já no disco (carregado ou descarregado) e prepara a revisão dos metadados. */
+async function processUpload(f, fileName) {
+  try {
+    const a = await analyzeFile(f.path, fileName);
+    await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr }));
+    return {
+      uploadId: f.filename, fileName, ext: a.ext, size: f.size, warnings: a.warnings,
+      textLength: a.text.length, pages: a.info.pages, needsOcr: a.needsOcr,
+      duplicate: store.findByHash(a.sha), suggestions: a.suggestions,
+    };
+  } catch (e) {
+    await rm(f.path);
+    if (!(e instanceof FileError)) console.error(e);
+    return { fileName, error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro. Experimente abri-lo e guardá-lo de novo.' };
+  }
+}
+
 app.post(
   '/api/uploads',
   upload.array('files', 50),
   wrap(async (req, res) => {
     if (!req.files?.length) throw httpErr(400, 'Nenhum ficheiro recebido.');
     const out = [];
-    for (const f of req.files) {
-      const fileName = fixName(f.originalname);
-      try {
-        const a = await analyzeFile(f.path, fileName);
-        await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr }));
-        out.push({
-          uploadId: f.filename, fileName, ext: a.ext, size: f.size, warnings: a.warnings,
-          textLength: a.text.length, pages: a.info.pages, needsOcr: a.needsOcr,
-          duplicate: store.findByHash(a.sha), suggestions: a.suggestions,
-        });
-      } catch (e) {
-        await rm(f.path);
-        if (!(e instanceof FileError)) console.error(e);
-        out.push({ fileName, error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro. Experimente abri-lo e guardá-lo de novo.' });
-      }
-    }
+    for (const f of req.files) out.push(await processUpload(f, fixName(f.originalname)));
     res.json(out);
   }),
 );
@@ -145,11 +167,29 @@ const PREVIEW_CSS = `body{font:16px/1.65 Georgia,'Times New Roman',serif;color:#
 h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.25}p{margin:0 0 .9em}table{border-collapse:collapse}td,th{border:1px solid #cfd4dc;padding:4px 8px}img{max-width:100%}pre{white-space:pre-wrap;font:inherit}`;
 const contentDisposition = (type, name) =>
   `${type}; filename="${name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-const sendHtml = (res, body) => {
+const FONT_FILES = { dys: ['OpenDyslexic', 'opendyslexic-latin-400-normal.woff2'], atk: ['Atkinson Hyperlegible', 'atkinson-hyperlegible-latin-400-normal.woff2'], lex: ['Lexend', 'lexend-latin-wght-normal.woff2'] };
+const fontCache = new Map();
+const fontCss = (key) => {
+  const f = FONT_FILES[key];
+  if (!f) return '';
+  if (!fontCache.has(key)) {
+    try { fontCache.set(key, fsSync.readFileSync(path.join(PUBLIC_DIR, 'fonts', f[1])).toString('base64')); } catch { fontCache.set(key, ''); }
+  }
+  const b64 = fontCache.get(key);
+  return b64 ? `@font-face{font-family:'${f[0]}';src:url(data:font/woff2;base64,${b64}) format('woff2');font-weight:100 900}body{font-family:'${f[0]}',sans-serif}` : '';
+};
+/** Aplica à pré-visualização as preferências de acessibilidade do utilizador (tamanho, tipo de letra, espaçamento, tema). */
+const a11yCss = (q = {}) => {
+  const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+  const fs_ = num(q.fs, 0.8, 2.5, 1), lh = num(q.lh, 1.3, 2.4, 1.65), ls = num(q.ls, 0, 0.2, 0), ws = num(q.ws, 0, 0.6, 0);
+  const theme = { dark: ['#14181f', '#e8ebf1'], contrast: ['#000', '#ffee00'], sepia: ['#f4ecd8', '#3b2f1e'] }[q.th];
+  return `${fontCss(q.ff)}body{font-size:${(16 * fs_).toFixed(1)}px;line-height:${lh};letter-spacing:${ls}em;word-spacing:${ws}em;${theme ? `background:${theme[0]};color:${theme[1]};` : ''}}`;
+};
+const sendHtml = (res, body, q) => {
   res.set('Content-Type', 'text/html; charset=utf-8');
-  // o conteúdo de documentos é tratado como não confiável: sem scripts, sem rede
-  res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
-  res.send(`<!doctype html><meta charset="utf-8"><style>${PREVIEW_CSS}</style>${body}`);
+  // o conteúdo de documentos é tratado como não confiável: sem scripts, sem rede (fontes só em data:)
+  res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'");
+  res.send(`<!doctype html><meta charset="utf-8"><style>${PREVIEW_CSS}${a11yCss(q)}</style>${body}`);
 };
 const paragraphs = (t) => t.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
 
@@ -170,8 +210,13 @@ app.get(
       res.set('Content-Disposition', contentDisposition('inline', meta.fileName));
       return res.sendFile(p);
     }
+    if (IMAGE_EXTS.includes(meta.ext)) {
+      res.set('Content-Type', meta.mime);
+      res.set('Content-Disposition', contentDisposition('inline', meta.fileName));
+      return res.sendFile(p);
+    }
     const body = meta.ext === 'docx' ? await docxToHtml(p).catch(() => '<p>Pré-visualização indisponível.</p>') : paragraphs(meta.pages.join('\n\n'));
-    sendHtml(res, body);
+    sendHtml(res, body, req.query);
   }),
 );
 
@@ -246,15 +291,6 @@ app.post('/api/documents/:id/suggest', (req, res) => {
   res.json(suggestMetadata(store.getContent(id), {}, row.file_name));
 });
 
-app.post('/api/documents/:id/ocr', (req, res) => {
-  const id = idParam(req);
-  const row = store.getRow(id);
-  if (!row) throw httpErr(404, 'Documento não encontrado.');
-  if (row.ext !== 'pdf') throw httpErr(400, 'O OCR só se aplica a ficheiros PDF.');
-  enqueueOcr(id);
-  res.json({ queued: true });
-});
-
 /** Envia para a lixeira (recuperável durante 30 dias). */
 app.delete('/api/documents/:id', (req, res) => {
   if (!store.softDelete([idParam(req)])) throw httpErr(404, 'Documento não encontrado.');
@@ -296,7 +332,7 @@ app.post(
 app.get('/api/documents/:id/file', (req, res) => {
   const row = store.getRow(idParam(req));
   if (!row) throw httpErr(404, 'Documento não encontrado.');
-  const download = req.query.download === '1' || row.ext !== 'pdf';
+  const download = req.query.download === '1' || !(row.ext === 'pdf' || IMAGE_EXTS.includes(row.ext));
   res.set('Content-Type', row.mime);
   res.set('Content-Disposition', contentDisposition(download ? 'attachment' : 'inline', row.file_name));
   res.sendFile(path.join(FILES_DIR, row.stored_name), (err) => {
@@ -314,12 +350,12 @@ app.get(
     try {
       if (row.ext === 'docx') body = await docxToHtml(file);
       else if (row.ext === 'txt') body = `<pre>${esc(decodeText(await fs.readFile(file)))}</pre>`;
-      else if (row.ext === 'doc') body = paragraphs(store.getContent(row.id));
+      else if (['doc', 'rtf', 'odt', 'html', 'htm', 'eml'].includes(row.ext)) body = paragraphs(store.getContent(row.id));
       else return res.redirect(`/api/documents/${row.id}/file`);
     } catch {
       throw httpErr(404, 'Não foi possível gerar a pré-visualização.');
     }
-    sendHtml(res, body);
+    sendHtml(res, body, req.query);
   }),
 );
 
@@ -507,6 +543,8 @@ app.put('/api/watch', requireLocal, wrap(async (req, res) => {
 }));
 app.post('/api/watch/scan', requireLocal, wrap(async (req, res) => res.json(await scanOnce(cleanMeta))));
 
+mountExtra(app, { wrap, httpErr, idParam, idList, requireLocal, tryMsg, cleanMeta, searchParams, upload, processUpload, rm, contentDisposition, activity, isMain: IS_MAIN });
+
 /* ---------- frontend estático ---------- */
 app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
@@ -521,7 +559,7 @@ app.use((err, req, res, next) => {
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Pedido inválido.' });
   const status = err.status || 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500) { console.error(err); log('erro', `${req.method} ${req.path}: ${err.stack || err.message}`); }
   res.status(status).json({ error: status >= 500 ? 'Ocorreu um problema inesperado. Tente novamente; se persistir, reinicie a aplicação.' : err.message });
 });
 
@@ -541,7 +579,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await cleanTmp();
   await purgeOldTrash();
   setInterval(() => { cleanTmp(); purgeOldTrash(); }, 6 * 3600 * 1000).unref();
+  installLogging();
   resumeOcr();
   startWatcher(cleanMeta);
+  startBackground();
+  startAutoBackup();
+  if (process.env.JURIS_AUTOEXIT === '1') {
+    // aplicação instalada: fecha-se quando a página deixa de enviar sinais e não há trabalho em curso
+    setInterval(() => {
+      const idle = Date.now() - activity.last > (Number(process.env.JURIS_IDLE_MS) || 3 * 60_000);
+      if (idle && activity.inflight === 0 && ocrQueueLength() === 0 && !reextract.running && !getWatchConfig().enabled) {
+        log('info', 'Sem atividade: a fechar a aplicação.');
+        process.exit(0);
+      }
+    }, 30_000).unref();
+  }
   app.listen(port, host, () => console.log(`JurisIndex em http://${host}:${port}  (dados em ${store.DATA_DIR})`));
 }

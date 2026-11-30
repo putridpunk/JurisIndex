@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { htmlToText, rtfToText, parseEml, decodeEntities } from '../src/textconv.js';
+import { findArticles, findDiplomas, analyzeLegal } from '../src/legal.js';
+import { editDistance, ptVariants, chunkPlain, topTerms } from '../src/util.js';
+import { lookupDoi, findDoi } from '../src/lookup.js';
+import { snapshotHtml, fetchPage } from '../src/capture.js';
+import { suggestMetadata } from '../src/suggest.js';
+
+test('HTML: remove scripts/menus, decodifica entidades e lê título/autor/data', () => {
+  const r = htmlToText('<html><head><title>T &amp; U</title><meta name="author" content="Ana"><meta property="article:published_time" content="2021-03-04T10:00:00Z"><style>p{}</style></head><body><nav>menu</nav><script>x()</script><h1>Título</h1><p>Olá&nbsp;mundo &#233; &quot;bom&quot;</p></body></html>');
+  assert.equal(r.title, 'T & U');
+  assert.equal(r.author, 'Ana');
+  assert.equal(r.date, '2021-03-04');
+  assert.match(r.text, /Olá mundo é "bom"/);
+  assert.doesNotMatch(r.text, /menu|x\(\)/);
+  assert.equal(decodeEntities('&amp;lt;'), '&lt;');
+});
+
+test('RTF: acentos, unicode, parágrafos e destinos ignorados', () => {
+  const B = String.fromCharCode(92); // barra invertida, construída para evitar escapes no código-fonte
+  const src = `{${B}rtf1${B}ansi{${B}fonttbl{${B}f0 Times;}}{${B}*${B}generator Word;}${B}pard Cl${B}'e1usula${B}par Pre${B}u231?o: 5${B}u8364? ${B}'80${B}par}`;
+  assert.equal(rtfToText(src), 'Cláusula\nPreço: 5€ €');
+});
+
+test('EML: cabeçalhos codificados, multipart e base64', () => {
+  const raw = [
+    'From: "Ana Reis" <ana@x.pt>', 'Subject: =?UTF-8?Q?A=C3=A7=C3=A3o?=', 'Date: Mon, 02 Mar 2020 09:00:00 +0000',
+    'Content-Type: multipart/alternative; boundary="B1"', '', '--B1', 'Content-Type: text/html; charset=utf-8', '', '<p>só html</p>', '--B1',
+    'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', Buffer.from('Texto simples ação').toString('base64'), '--B1--', '',
+  ].join('\r\n');
+  const m = parseEml(raw);
+  assert.equal(m.subject, 'Ação');
+  assert.equal(m.from, 'Ana Reis');
+  assert.equal(m.date, '2020-03-02');
+  assert.equal(m.text, 'Texto simples ação');
+});
+
+test('artigos: intervalos, siglas e outros códigos; sem código não conta', () => {
+  const a = findArticles('Arts. 483.º a 485.º do Código Civil; artigo 5.º do RGPD; artigo 20.º da CRP; artigo 7.º sem código.');
+  assert.deepEqual(a.filter((x) => x.codeLabel === 'Código Civil').map((x) => x.art), ['483', '484', '485']);
+  assert.ok(a.some((x) => /RGPD/.test(x.codeLabel) && x.art === '5'));
+  assert.ok(a.some((x) => /Constituição/.test(x.codeLabel) && x.art === '20'));
+  assert.ok(!a.some((x) => x.art === '7'));
+});
+
+test('diplomas: anos de 2 dígitos, regulamentos da UE (ano/número)', () => {
+  const d = findDiplomas('Decreto-Lei n.º 47344/66; Lei n.º 58/2019; Regulamento (UE) 2016/679; Portaria 12-A/2020');
+  assert.deepEqual(d.map((x) => x.key), ['decreto-lei:47344:1966', 'lei:58:2019', 'regulamento:679:2016', 'portaria:12:2020']);
+  const l = analyzeLegal('Decreto-Lei n.º 47344/66\nCódigo Civil\n' + 'texto '.repeat(50), { nature: 'Legislação', title: 'Código Civil' });
+  assert.ok(l.ids.some((i) => i.key === 'decreto-lei:47344:1966'));
+});
+
+test('distância de edição, plurais e termos', () => {
+  assert.equal(editDistance('prescricao', 'prescircao'), 1); // transposição
+  assert.equal(editDistance('contrato', 'contracto'), 1);
+  assert.ok(editDistance('contrato', 'sentenca') > 2);
+  assert.deepEqual(ptVariants('decisões').sort(), ['decisao', 'decisoes'].sort());
+  assert.ok(ptVariants('civis').includes('civil'));
+  assert.ok(chunkPlain('a. '.repeat(3000), 3000).length >= 3);
+  assert.equal(topTerms('contrato contrato contrato obrigação obrigação raro').map(([t]) => t).join(), 'contrato,obrigacao');
+});
+
+test('DOI: deteção e consulta (com serviço simulado)', async () => {
+  assert.equal(findDoi('ver https://doi.org/10.1234/abc.5-6).'), '10.1234/abc.5-6');
+  const fake = async () => ({ ok: true, status: 200, json: async () => ({ message: { title: ['Um título'], author: [{ given: 'Ana', family: 'Reis' }], type: 'journal-article', 'container-title': ['Revista X'], issued: { 'date-parts': [[2020, 5]] }, subject: ['Direito'] } }) });
+  const r = await lookupDoi('10.1234/abc', fake);
+  assert.deepEqual([r.title, r.author, r.nature, r.source, r.date, r.keywords[0]], ['Um título', 'Ana Reis', 'Artigo científico', 'Revista X', '2020-05', 'Direito']);
+  assert.equal(await lookupDoi('10.1234/zzz', async () => ({ ok: false, status: 404 })), null);
+  await assert.rejects(() => lookupDoi('não é doi', fake));
+});
+
+test('captura: cópia só com texto e escapada; recusa tipos e redirecionamentos internos', async () => {
+  const html = snapshotHtml({ title: '<b>x</b>', url: 'https://ex.pt/?a=1&b="2"', text: 'linha <script>1</script>\n\noutra', capturedAt: '2026-01-02T00:00:00Z' });
+  assert.doesNotMatch(html, /<script|<b>/);
+  assert.match(html, /&lt;script&gt;/);
+  const hop = (location) => async () => ({ status: 302, ok: false, headers: new Map([['location', location]]) });
+  await assert.rejects(() => fetchPage('https://exemplo.pt/', { fetchImpl: hop('http://127.0.0.1/admin') }), /não permitido/i);
+  const img = async () => ({ status: 200, ok: true, headers: new Map([['content-type', 'image/png']]), body: [] });
+  await assert.rejects(() => fetchPage('https://exemplo.pt/x', { fetchImpl: img }), /não é uma página web/);
+  const page = async () => ({ status: 200, ok: true, headers: new Map([['content-type', 'text/html']]), body: [Buffer.from('<p>olá</p>')] });
+  assert.equal((await fetchPage('https://exemplo.pt/x', { fetchImpl: page })).kind, 'html');
+  const big = async () => ({ status: 200, ok: true, headers: new Map([['content-type', 'text/html']]), body: [Buffer.alloc(2000)] });
+  await assert.rejects(() => fetchPage('https://exemplo.pt/x', { fetchImpl: big, maxBytes: 1000 }), /demasiado grande/);
+});
+
+test('metadados: título em várias linhas, DOI e naturezas de peças e contratos', () => {
+  const s = suggestMetadata('Estudo sobre a Responsabilidade Civil do\nProdutor por Defeitos\nAutor: Rui Matos\nDOI: 10.5555/xyz.1\nResumo\nUm resumo.', {}, 'a.pdf');
+  assert.equal(s.title, 'Estudo sobre a Responsabilidade Civil do Produtor por Defeitos');
+  assert.equal(s.doi, '10.5555/xyz.1');
+  assert.equal(suggestMetadata('Exmo. Senhor Juiz de Direito\nPetição inicial\nAutor: A', {}, 'a.txt').nature, 'Peça processual');
+  assert.equal(suggestMetadata('CONTRATO DE ARRENDAMENTO\nPrimeiro Outorgante: A', {}, 'a.txt').nature, 'Contrato / minuta');
+});

@@ -98,3 +98,38 @@ export function analyzeLegal(text, { nature = '', title = '' } = {}) {
   const strip = ({ type, key, label }) => ({ type, key, label });
   return { ids: [...ids.values()].map(strip), cites: [...cites.values()].slice(0, 60).map(strip) };
 }
+
+/* ---------- artigos citados ("artigo 483.º do Código Civil", "arts. 483.º e 487.º do CC") ---------- */
+const ABBR = { cc: 'codigo civil', cp: 'codigo penal', cpc: 'codigo de processo civil', cpp: 'codigo de processo penal', ct: 'codigo do trabalho',
+  csc: 'codigo das sociedades comerciais', cire: 'codigo da insolvencia e da recuperacao de empresas', cpa: 'codigo do procedimento administrativo', rgpd: 'rgpd' };
+const CODES = new Map(ALIASES.map(([phrase, type, num, y, label]) => [phrase, { key: `${type}:${num}:${y}`, label }]));
+CODES.set('constituicao da republica portuguesa', { key: 'crp', label: 'Constituição da República Portuguesa' });
+CODES.set('crp', CODES.get('constituicao da republica portuguesa'));
+for (const [ab, phrase] of Object.entries(ABBR)) if (CODES.has(phrase)) CODES.set(ab, CODES.get(phrase));
+const CODE_ALT = [...CODES.keys()].sort((a, b) => b.length - a.length).join('|').replace(/ /g, String.raw`\s+`);
+const ARTICLE_RE = new RegExp(
+  String.raw`\b(?:artigos?|arts?\.?)\s*((?:\d{1,4}(?:-[a-z])?(?:\.?o)?(?:\s*(?:,|e|a|ao)\s*(?=\d))?)+)[^;]{0,70}?\b(?:do|da|dos|das|no|na|nos|nas|ao)\s+(${CODE_ALT})\b`,
+  'g',
+);
+
+/** Devolve [{codeKey, codeLabel, art, n}] — art é o número do artigo ("483", "483-a"). */
+export function findArticles(text) {
+  const t = norm(text).replace(/[º°]/g, 'o');
+  const found = new Map();
+  for (const m of t.matchAll(ARTICLE_RE)) {
+    const code = CODES.get(m[2].replace(/\s+/g, ' '));
+    if (!code) continue;
+    const list = m[1];
+    const arts = [];
+    const range = /(\d{1,4})\.?o?\s*a\s*(\d{1,4})/.exec(list);
+    if (range && +range[2] > +range[1] && +range[2] - +range[1] <= 15) for (let i = +range[1]; i <= +range[2]; i++) arts.push(String(i));
+    for (const x of list.matchAll(/(\d{1,4})(-[a-z])?/g)) arts.push(x[1] + (x[2] || ''));
+    for (const art of new Set(arts)) {
+      const k = code.key + '~' + art;
+      const e = found.get(k) || { codeKey: code.key, codeLabel: code.label, art, n: 0 };
+      e.n++;
+      found.set(k, e);
+    }
+  }
+  return [...found.values()].slice(0, 200);
+}

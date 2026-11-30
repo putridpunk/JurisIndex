@@ -49,7 +49,10 @@ export default async function searchView({ params, live }) {
 }
 
 function renderResults(r, params) {
-  if (!r.results.length) return `<div class="card empty"><h2>Nenhum documento encontrado</h2><p>Experimente usar menos critérios ou termos mais curtos. A pesquisa já aceita o início das palavras.</p></div>`;
+  if (!r.results.length) {
+    const dym = r.didYouMean;
+    return `<div class="card empty"><h2>Nenhum documento encontrado</h2>${dym ? `<p class="dym">Quis dizer <a href="#/search?${qs({ ...params, q: dym.query })}"><b>${esc(dym.query)}</b></a>?</p>` : ''}<p>Experimente usar menos critérios ou termos mais curtos. A pesquisa já aceita o início das palavras.</p></div>`;
+  }
   const text = params.q || params.content || '';
   return `<div class="toolbar"><span>${plural(r.total, 'resultado', 'resultados')}, ordenados por relevância.</span><span class="sp"></span><button class="btn sm" id="saveSearchBtn">Guardar esta pesquisa</button></div>` +
     r.results.map((d) => `

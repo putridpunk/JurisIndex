@@ -82,8 +82,25 @@ export function download(url) {
   a.remove();
 }
 
+export function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 export const go = (path, params = {}) => (location.hash = '#' + path + (qs(params) ? '?' + qs(params) : ''));
 export const remember = (q) => { if (q) api('/history', jsonOpts('POST', { q })).catch(() => {}); };
+
+/* ---------- definições do servidor (em cache) ---------- */
+let settingsCache = null;
+export async function getSettings(force) {
+  if (!settingsCache || force) settingsCache = await api('/settings');
+  return settingsCache;
+}
 
 /* ---------- facetas (cache curta) ---------- */
 let facetCache = null;

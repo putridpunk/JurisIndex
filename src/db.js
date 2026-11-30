@@ -1,8 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { norm, chunkPlain, textHash, ptVariants } from './util.js';
-import { analyzeLegal } from './legal.js';
+import { norm, chunkPlain, textHash, ptVariants, topTerms, editDistance } from './util.js';
+import { analyzeLegal, findArticles } from './legal.js';
 
 export { norm };
 export const DATA_DIR = path.resolve(process.env.JURIS_DATA || 'data');
@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS documents (
   add('text_hash', "TEXT NOT NULL DEFAULT ''");
   add('ocr_status', "TEXT NOT NULL DEFAULT ''");
   add('ocr_progress', "TEXT NOT NULL DEFAULT ''");
+  add('derived_v', 'INTEGER NOT NULL DEFAULT 0');
 
   db.exec(`
 CREATE INDEX IF NOT EXISTS idx_doc_nature ON documents(nature);
@@ -148,6 +149,39 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_pages USING fts5(
   content, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3'
 );`);
 
+  db.exec(`
+CREATE TABLE IF NOT EXISTS annotations (
+  id INTEGER PRIMARY KEY,
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,            -- excerpt (citação guardada) | note (nota de página)
+  page INTEGER NOT NULL DEFAULT 0,
+  quote TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ann_doc ON annotations(doc_id);
+CREATE TABLE IF NOT EXISTS doc_history (
+  id INTEGER PRIMARY KEY,
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, field TEXT NOT NULL, old TEXT NOT NULL DEFAULT '', new TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_hist_doc ON doc_history(doc_id, id);
+CREATE TABLE IF NOT EXISTS articles (
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  code_key TEXT NOT NULL, code_label TEXT NOT NULL, art TEXT NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY (doc_id, code_key, art)
+);
+CREATE INDEX IF NOT EXISTS idx_art ON articles(code_key, art);
+CREATE TABLE IF NOT EXISTS doc_tf (
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  term TEXT NOT NULL, tf INTEGER NOT NULL,
+  PRIMARY KEY (doc_id, term)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_tf_term ON doc_tf(term);
+CREATE VIRTUAL TABLE IF NOT EXISTS vocab_pages USING fts5vocab(search_pages, 'row');
+CREATE VIRTUAL TABLE IF NOT EXISTS vocab_meta USING fts5vocab(search_meta, 'row');
+`);
+
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'fts'").get()) migrateFromV1();
 }
 
@@ -179,6 +213,14 @@ export function tx(fn) {
   }
 }
 const now = () => new Date().toISOString();
+
+/** Regista uma alteração na ficha (só se o valor mudou). */
+function logChange(id, field, oldV, newV) {
+  const a = String(oldV ?? ''), b = String(newV ?? '');
+  if (a === b) return;
+  db.prepare('INSERT INTO doc_history (doc_id, at, field, old, new) VALUES (?,?,?,?,?)').run(id, now(), field, a.slice(0, 400), b.slice(0, 400));
+}
+const logDiff = (id, rows) => rows.forEach(([f, o, n]) => logChange(id, f, o, n));
 const placeholders = (n) => Array.from({ length: n }, () => '?').join(',');
 
 const splitList = (v, re) =>
@@ -243,6 +285,15 @@ function indexLegal(id, text) {
   const ins = db.prepare('INSERT OR IGNORE INTO refs (doc_id, kind, type, key, label) VALUES (?,?,?,?,?)');
   for (const r of ids) ins.run(id, 'id', r.type, r.key, r.label);
   for (const r of cites) ins.run(id, 'cite', r.type, r.key, r.label);
+
+  db.prepare('DELETE FROM articles WHERE doc_id = ?').run(id);
+  const insA = db.prepare('INSERT OR IGNORE INTO articles (doc_id, code_key, code_label, art, n) VALUES (?,?,?,?,?)');
+  for (const a of findArticles(text)) insA.run(id, a.codeKey, a.codeLabel, a.art, a.n);
+
+  db.prepare('DELETE FROM doc_tf WHERE doc_id = ?').run(id);
+  const insT = db.prepare('INSERT OR IGNORE INTO doc_tf (doc_id, term, tf) VALUES (?,?,?)');
+  for (const [t, c] of topTerms(text)) insT.run(id, t, c);
+  db.prepare('UPDATE documents SET derived_v = 1 WHERE id = ?').run(id);
 }
 
 function reindexMeta(id) {
@@ -278,20 +329,26 @@ export function createDocument(meta, file, pages) {
     writePages(id, pages);
     indexLegal(id, text);
     reindexMeta(id);
+    logChange(id, 'Documento', '', 'Adicionado à biblioteca');
     return id;
   });
 }
 
 export function updateDocument(id, meta) {
   return tx(() => {
-    const old = db.prepare('SELECT nature, title FROM documents WHERE id = ?').get(id);
+    const old = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
     if (!old) return false;
+    const oldT = termsOf([id]).get(id);
     db.prepare(
       `UPDATE documents SET title=?, title_sort=?, author=?, nature=?, description=?, doc_date=?, source=?, category=?, updated_at=? WHERE id=?`,
     ).run(meta.title, norm(meta.title), meta.author, meta.nature, meta.description, meta.date, meta.source, meta.category, now(), id);
     setTerms(id, 'keyword', meta.keywords);
     setTerms(id, 'tag', meta.tags);
     setTerms(id, 'author', splitAuthors(meta.author));
+    logDiff(id, [['Título', old.title, meta.title], ['Autor', old.author, meta.author], ['Natureza', old.nature, meta.nature],
+      ['Data', old.doc_date, meta.date], ['Fonte', old.source, meta.source], ['Categoria', old.category, meta.category],
+      ['Descrição', old.description, meta.description], ['Palavras-chave', oldT.keywords.join(', '), meta.keywords.join(', ')],
+      ['Etiquetas', oldT.tags.join(', '), meta.tags.join(', ')]]);
     if (old.nature !== meta.nature || old.title !== meta.title) indexLegal(id, getContent(id));
     reindexMeta(id);
     return true;
@@ -300,8 +357,10 @@ export function updateDocument(id, meta) {
 
 export function setNotes(id, notes) {
   return tx(() => {
+    const before = db.prepare('SELECT notes FROM documents WHERE id = ?').get(id)?.notes;
     const r = db.prepare('UPDATE documents SET notes = ?, updated_at = ? WHERE id = ?').run(String(notes).slice(0, 20000), now(), id);
     if (!r.changes) return false;
+    logChange(id, 'Notas', before, String(notes).slice(0, 20000));
     reindexMeta(id);
     return true;
   });
@@ -311,6 +370,7 @@ export function setNotes(id, notes) {
 export function replaceFile(id, file, pages) {
   const text = pages.join('\n\n');
   return tx(() => {
+    const prev = db.prepare('SELECT file_name FROM documents WHERE id = ?').get(id);
     const r = db
       .prepare(
         `UPDATE documents SET file_name=?, stored_name=?, ext=?, mime=?, size=?, sha256=?, text_len=?, paged=?, page_count=?, text_hash=?,
@@ -321,19 +381,21 @@ export function replaceFile(id, file, pages) {
     writePages(id, pages);
     indexLegal(id, text);
     reindexMeta(id);
+    logChange(id, 'Ficheiro', prev?.file_name, file.fileName + ' (substituído)');
     return true;
   });
 }
 
 /** Atualiza só o texto (ex.: depois do OCR). */
-export function setPages(id, pages, { ocrStatus } = {}) {
+export function setPages(id, pages, { ocrStatus, paged = true } = {}) {
   const text = pages.join('\n\n');
   return tx(() => {
-    db.prepare('UPDATE documents SET text_len=?, page_count=?, text_hash=?, paged=1, ocr_status=?, ocr_progress=?, updated_at=? WHERE id=?')
-      .run(text.length, pages.length, textHash(text), ocrStatus ?? '', '', now(), id);
+    db.prepare('UPDATE documents SET text_len=?, page_count=?, text_hash=?, paged=?, ocr_status=?, ocr_progress=?, updated_at=? WHERE id=?')
+      .run(text.length, pages.length, textHash(text), paged ? 1 : 0, ocrStatus ?? '', '', now(), id);
     writePages(id, pages);
     indexLegal(id, text);
     reindexMeta(id);
+    if (ocrStatus === 'done') logChange(id, 'Texto', '', 'Lido por OCR');
   });
 }
 
@@ -344,10 +406,18 @@ export const pendingOcr = () =>
 
 /* ---------- lixeira ---------- */
 export function softDelete(ids) {
-  return tx(() => ids.reduce((n, id) => n + Number(db.prepare("UPDATE documents SET deleted_at = ? WHERE id = ? AND deleted_at = ''").run(now(), id).changes), 0));
+  return tx(() => ids.reduce((n, id) => {
+    const c = Number(db.prepare("UPDATE documents SET deleted_at = ? WHERE id = ? AND deleted_at = ''").run(now(), id).changes);
+    if (c) logChange(id, 'Estado', '', 'Enviado para a lixeira');
+    return n + c;
+  }, 0));
 }
 export function restore(ids) {
-  return tx(() => ids.reduce((n, id) => n + Number(db.prepare("UPDATE documents SET deleted_at = '' WHERE id = ? AND deleted_at <> ''").run(id).changes), 0));
+  return tx(() => ids.reduce((n, id) => {
+    const c = Number(db.prepare("UPDATE documents SET deleted_at = '' WHERE id = ? AND deleted_at <> ''").run(id).changes);
+    if (c) logChange(id, 'Estado', 'Na lixeira', 'Restaurado');
+    return n + c;
+  }, 0));
 }
 /** Elimina definitivamente; devolve os nomes dos ficheiros a apagar do disco. */
 export function purge(ids) {
@@ -409,13 +479,17 @@ function tokenExprs(input) {
 }
 
 const FIELD_COLS = { title: 'title', author: 'author', keywords: 'keywords tags', description: 'description', nature: 'nature' };
-const SORTS = {
-  title: 'd.title_sort',
-  author: 'd.author COLLATE NOCASE',
-  nature: 'd.nature COLLATE NOCASE',
-  date: "(d.doc_date = ''), d.doc_date",
-  added: 'd.created_at',
-};
+const SORT_NAMES = ['title', 'author', 'nature', 'date', 'added'];
+/** Expressão de ordenação (uma só coluna), usada tanto na paginação por posição como por cursor. */
+const keyExpr = (sort, dir) =>
+  ({
+    title: 'd.title_sort',
+    author: 'd.author COLLATE NOCASE',
+    nature: 'd.nature COLLATE NOCASE',
+    added: 'd.created_at',
+    // sem data fica sempre no fim
+    date: `CASE WHEN d.doc_date = '' THEN '${dir === 'DESC' ? '' : 'zzzz'}' ELSE d.doc_date END`,
+  })[sort];
 const MARK = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u0001/g, '<mark>').replace(/\u0002/g, '</mark>');
 
@@ -458,25 +532,32 @@ export function search(p = {}) {
     where.push('EXISTS (SELECT 1 FROM collection_docs cd WHERE cd.doc_id = d.id AND cd.collection_id = ?)');
     args.push(Number(p.collection));
   }
+  if (p.artigo) {
+    const [ck, art] = String(p.artigo).split('~');
+    where.push('EXISTS (SELECT 1 FROM articles a WHERE a.doc_id = d.id AND a.code_key = ? AND a.art = ?)');
+    args.push(ck, art);
+  }
   if (p.authorIs) termFilter('author', p.authorIs);
   if (p.keywordIs) termFilter('keyword', p.keywordIs);
   if (p.tagIs) termFilter('tag', p.tagIs);
   if (p.from) { where.push("d.doc_date <> '' AND d.doc_date >= ?"); args.push(p.from); }
   if (p.to) { where.push("d.doc_date <> '' AND substr(d.doc_date,1,length(?)) <= ?"); args.push(p.to, p.to); }
 
-  const byRelevance = useFts && (p.sort === 'relevance' || !SORTS[p.sort]);
+  const byRelevance = useFts && (p.sort === 'relevance' || !SORT_NAMES.includes(p.sort));
   let cte = '', cteArgs = [], from = 'documents d', rankSel = '';
   if (useFts) {
     cte = `WITH cand(id) AS (${sets.join(' INTERSECT ')})`;
     cteArgs = [...sargs];
     from = 'cand JOIN documents d ON d.id = cand.id';
     if (byRelevance) {
-      const orAll = allTok.join(' OR ');
-      cte += `, mt AS MATERIALIZED (SELECT rowid AS id, bm25(search_meta, 10.0, 5.0, 8.0, 3.0, 2.0, 3.0, 2.0, 4.0) AS r FROM search_meta WHERE search_meta MATCH ?)`;
+      // além dos termos soltos, favorece documentos onde aparecem juntos (frase e proximidade)
+      const boosts = proximityBoosts(p.q);
+      const orAll = [...allTok, ...boosts].join(' OR ');
+      cte += `, mt AS MATERIALIZED (SELECT rowid AS id, bm25(search_meta, 14.0, 5.0, 9.0, 3.0, 2.0, 3.0, 2.0, 4.0) AS r FROM search_meta WHERE search_meta MATCH ?)`;
       cteArgs.push(orAll);
       if (contentTok.length) {
         cte += `, ct AS MATERIALIZED (SELECT id, min(r) AS r FROM (SELECT rowid / 100000 AS id, rank AS r FROM search_pages WHERE search_pages MATCH ?) GROUP BY id)`;
-        cteArgs.push(contentTok.join(' OR '));
+        cteArgs.push([...contentTok, ...boosts].join(' OR '));
         from += ' LEFT JOIN mt ON mt.id = d.id LEFT JOIN ct ON ct.id = d.id';
         rankSel = ', (coalesce(mt.r, 0) * 3 + coalesce(ct.r, 0)) AS rank';
       } else {
@@ -486,11 +567,6 @@ export function search(p = {}) {
     }
   }
   const whereSql = 'WHERE ' + where.join(' AND ');
-  const dir = p.order === 'desc' ? 'DESC' : 'ASC';
-  let orderSql;
-  if (byRelevance) orderSql = 'rank ASC, d.id DESC';
-  else if (SORTS[p.sort]) orderSql = `${SORTS[p.sort]} ${dir}, d.id DESC`;
-  else orderSql = 'd.created_at DESC, d.id DESC';
   const pageSize = p.unlimited ? 1_000_000 : Math.min(Math.max(parseInt(p.pageSize) || 20, 1), 100);
   const page = Math.max(parseInt(p.page) || 1, 1);
 
@@ -500,9 +576,35 @@ export function search(p = {}) {
     .prepare(`${cteForCount} SELECT count(*) AS n FROM ${useFts ? 'cand JOIN documents d ON d.id = cand.id' : 'documents d'} ${whereSql}`)
     .get(...(useFts ? sargs : []), ...args).n;
 
-  const rows = db
-    .prepare(`${cte} SELECT d.*${rankSel} FROM ${from} ${whereSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`)
-    .all(...cteArgs, ...args, pageSize, (page - 1) * pageSize);
+  // ordenação; fora da relevância usa uma chave única + id, o que permite paginar por cursor (sem OFFSET)
+  const sortName = SORT_NAMES.includes(p.sort) ? p.sort : 'added';
+  const dir = p.order === 'desc' ? 'DESC' : p.order === 'asc' || p.sort ? 'ASC' : 'DESC';
+  const KEY = keyExpr(sortName, dir);
+  let cursorSql = '', cursorArgs = [], reverse = false, scanDir = dir;
+  if (!byRelevance && p.cursor) {
+    try {
+      const [k, cid] = JSON.parse(Buffer.from(String(p.cursor), 'base64url').toString());
+      reverse = p.cdir === 'prev';
+      scanDir = (dir === 'ASC') !== reverse ? 'ASC' : 'DESC';
+      const cmp = scanDir === 'ASC' ? '>' : '<';
+      cursorSql = ` AND ((${KEY}) ${cmp} ? OR ((${KEY}) = ? AND d.id ${cmp} ?))`;
+      cursorArgs = [k, k, Number(cid)];
+    } catch { cursorSql = ''; cursorArgs = []; reverse = false; scanDir = dir; }
+  }
+  const orderSql = byRelevance ? 'rank ASC, d.id DESC' : `${KEY} ${scanDir}, d.id ${scanDir}`;
+  const useCursor = !!cursorSql;
+  const keySel = byRelevance ? '' : `, ${KEY} AS _k`;
+  let rows = db
+    .prepare(`${cte} SELECT d.*${rankSel}${keySel} FROM ${from} ${whereSql}${cursorSql} ORDER BY ${orderSql} LIMIT ?${useCursor ? '' : ' OFFSET ?'}`)
+    .all(...cteArgs, ...args, ...cursorArgs, pageSize + 1, ...(useCursor ? [] : [(page - 1) * pageSize]));
+  const more = rows.length > pageSize;
+  rows = rows.slice(0, pageSize);
+  if (reverse) rows.reverse();
+  if (p.idsOnly) return { ids: rows.map((r) => r.id), total };
+
+  const hasNext = useCursor ? (reverse ? true : more) : page * pageSize < total;
+  const hasPrev = useCursor ? (reverse ? more : true) : page > 1;
+  const cur = (r) => Buffer.from(JSON.stringify([r._k, r.id])).toString('base64url');
 
   const results = rowsToDocs(rows);
   if (useFts && results.length) {
@@ -523,7 +625,73 @@ export function search(p = {}) {
       if (s?.includes('\u0001')) o.snippet = MARK(s);
     }
   }
-  return { total, page, pageSize, pages: Math.max(Math.ceil(total / pageSize), 1), results };
+  const out = { total, page, pageSize, pages: Math.max(Math.ceil(total / pageSize), 1), results };
+  if (!byRelevance && rows.length) {
+    if (hasNext) out.nextCursor = cur(rows[rows.length - 1]);
+    if (hasPrev) out.prevCursor = cur(rows[0]);
+  }
+  if (total === 0 && p.q) out.didYouMean = spellCheck(p.q);
+  return out;
+}
+
+/* ---------- "quis dizer…?": correção de gralhas com o vocabulário real da biblioteca ---------- */
+const vocabHas = (t) =>
+  ptVariants(t).some((v) =>
+    db.prepare('SELECT 1 FROM vocab_pages WHERE term >= ? AND term < ? LIMIT 1').get(v, v + '￿') ||
+    db.prepare('SELECT 1 FROM vocab_meta WHERE term >= ? AND term < ? LIMIT 1').get(v, v + '￿'));
+
+function closestTerm(w) {
+  const max = w.length <= 5 ? 1 : 2;
+  const lo = w[0], hi = String.fromCharCode(w.charCodeAt(0) + 1);
+  const cands = new Map();
+  for (const table of ['vocab_pages', 'vocab_meta']) {
+    for (const r of db.prepare(`SELECT term, doc FROM ${table} WHERE term >= ? AND term < ? AND length(term) BETWEEN ? AND ?`).all(lo, hi, w.length - max, w.length + max)) {
+      cands.set(r.term, (cands.get(r.term) || 0) + r.doc);
+    }
+  }
+  let best = null;
+  for (const [term, docs] of cands) {
+    const d = editDistance(w, term, max);
+    if (d > max) continue;
+    if (!best || d < best.d || (d === best.d && docs > best.docs)) best = { term, d, docs };
+  }
+  return best?.term ?? null;
+}
+
+/** O índice guarda os termos sem acentos; recupera a grafia original (com acentos) de um excerto. */
+function displayForm(term, like) {
+  for (const [table, col] of [['search_pages', -1], ['search_meta', -1]]) {
+    try {
+      const r = db.prepare(`SELECT snippet(${table}, ${col}, char(1), char(2), '', 4) AS sn FROM ${table} WHERE ${table} MATCH ? LIMIT 1`).get(`"${term}"`);
+      const w = /\u0001([^\u0002]+)\u0002/.exec(r?.sn || '')?.[1];
+      if (w) return like && like[0] === like[0].toUpperCase() ? w : w.toLowerCase();
+    } catch { /* tenta a seguinte */ }
+  }
+  return term;
+}
+
+export function spellCheck(q) {
+  const words = [...new Set(String(q ?? '').normalize('NFC').match(/[\p{L}]{4,}/gu) || [])];
+  const changes = [];
+  for (const w of words) {
+    const n = norm(w);
+    if (vocabHas(n)) continue;
+    const found = closestTerm(n);
+    if (found) changes.push({ from: w, to: displayForm(found, w) });
+  }
+  if (!changes.length) return null;
+  let query = String(q);
+  for (const c of changes) query = query.split(c.from).join(c.to);
+  return { query, changes };
+}
+
+/** Expressões FTS que favorecem frases e proximidade entre as palavras pesquisadas. */
+function proximityBoosts(input) {
+  const words = (String(input ?? '').normalize('NFC').match(/[\p{L}\p{N}]+/gu) || []).slice(0, 6);
+  if (words.length < 2) return [];
+  const out = [`"${words.join(' ')}"`, `NEAR(${words.map((w) => `"${w}"`).join(' ')}, 12)`];
+  for (let i = 0; i < words.length - 1; i++) out.push(`"${words[i]} ${words[i + 1]}"`);
+  return out;
 }
 
 /** Páginas de um documento onde os termos aparecem (para saltar diretamente para elas). */
@@ -764,6 +932,7 @@ export function bulkAddTerm(ids, kind, term) {
   return tx(() => {
     for (const id of ids) {
       db.prepare('INSERT OR IGNORE INTO terms (doc_id, kind, term, norm) VALUES (?,?,?,?)').run(id, kind, term, norm(term));
+      logChange(id, kind === 'tag' ? 'Etiquetas' : 'Palavras-chave', '', '+ ' + term);
       reindexMeta(id);
     }
     return ids.length;
@@ -773,6 +942,7 @@ export function bulkRemoveTerm(ids, kind, term) {
   return tx(() => {
     for (const id of ids) {
       db.prepare('DELETE FROM terms WHERE doc_id = ? AND kind = ? AND norm = ?').run(id, kind, norm(term));
+      logChange(id, kind === 'tag' ? 'Etiquetas' : 'Palavras-chave', '', '- ' + term);
       reindexMeta(id);
     }
     return ids.length;
@@ -781,7 +951,10 @@ export function bulkRemoveTerm(ids, kind, term) {
 export function bulkSetCategory(ids, category) {
   const c = String(category ?? '').trim().slice(0, 120);
   const st = db.prepare('UPDATE documents SET category = ?, updated_at = ? WHERE id = ?');
-  return tx(() => ids.reduce((n, id) => n + Number(st.run(c, now(), id).changes), 0));
+  return tx(() => ids.reduce((n, id) => {
+    logChange(id, 'Categoria', db.prepare('SELECT category FROM documents WHERE id = ?').get(id)?.category, c);
+    return n + Number(st.run(c, now(), id).changes);
+  }, 0));
 }
 
 /** Reconstrói todo o índice a partir do texto guardado (manutenção). */
@@ -792,6 +965,114 @@ export function rebuildMetaIndex() {
     ids.forEach((r) => reindexMeta(r.id));
     return ids.length;
   });
+}
+
+
+/* ---------- excertos e notas de página ---------- */
+export const listAnnotations = (docId) =>
+  db.prepare('SELECT id, kind, page, quote, note, created_at AS createdAt FROM annotations WHERE doc_id = ? ORDER BY kind DESC, page, id').all(docId);
+
+export function addAnnotation(docId, a) {
+  const kind = a.kind === 'note' ? 'note' : 'excerpt';
+  const quote = String(a.quote ?? '').trim().slice(0, 8000);
+  const note = String(a.note ?? '').trim().slice(0, 4000);
+  if (kind === 'excerpt' && !quote) throw new Error('Cole ou escreva o excerto a guardar.');
+  if (kind === 'note' && !note) throw new Error('Escreva a nota.');
+  return Number(db.prepare('INSERT INTO annotations (doc_id, kind, page, quote, note, created_at) VALUES (?,?,?,?,?,?)')
+    .run(docId, kind, Math.max(0, parseInt(a.page) || 0), quote, note, now()).lastInsertRowid);
+}
+export function updateAnnotation(id, a) {
+  return Number(db.prepare('UPDATE annotations SET page = ?, quote = ?, note = ? WHERE id = ?')
+    .run(Math.max(0, parseInt(a.page) || 0), String(a.quote ?? '').trim().slice(0, 8000), String(a.note ?? '').trim().slice(0, 4000), id).changes);
+}
+export const deleteAnnotation = (id) => Number(db.prepare('DELETE FROM annotations WHERE id = ?').run(id).changes);
+
+/** Todos os excertos da biblioteca (com o documento de origem), com pesquisa insensível a acentos. */
+export function listExcerpts(q = '', limit = 200) {
+  const nq = norm(q);
+  const rows = db.prepare(
+    `SELECT a.id, a.doc_id AS docId, a.page, a.quote, a.note, a.created_at AS createdAt, d.title, d.author, d.nature, d.doc_date AS date, d.source, d.paged
+     FROM annotations a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' WHERE a.kind = 'excerpt' ORDER BY a.id DESC LIMIT 5000`).all();
+  const out = nq ? rows.filter((r) => norm(`${r.quote} ${r.note} ${r.title}`).includes(nq)) : rows;
+  return out.slice(0, limit);
+}
+
+export const listHistory = (docId, limit = 100) =>
+  db.prepare('SELECT id, at, field, old, new FROM doc_history WHERE doc_id = ? ORDER BY id DESC LIMIT ?').all(docId, limit);
+
+/* ---------- artigos citados ---------- */
+export const listArticles = (docId) =>
+  db.prepare('SELECT code_key AS codeKey, code_label AS codeLabel, art, n FROM articles WHERE doc_id = ? ORDER BY code_label, CAST(art AS INTEGER), art').all(docId);
+
+export function topArticles(q = '', limit = 300) {
+  const rows = db.prepare(
+    `SELECT a.code_key AS codeKey, a.code_label AS codeLabel, a.art, count(DISTINCT a.doc_id) AS docs, sum(a.n) AS mentions
+     FROM articles a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' GROUP BY a.code_key, a.art
+     ORDER BY docs DESC, mentions DESC LIMIT 5000`).all();
+  const nq = norm(q);
+  return (nq ? rows.filter((r) => norm(`${r.codeLabel} ${r.art}`).includes(nq)) : rows).slice(0, limit);
+}
+
+/* ---------- documentos com texto semelhante (TF-IDF sobre os termos mais frequentes) ---------- */
+export function similar(id, limit = 6) {
+  const mine = db.prepare('SELECT term, tf FROM doc_tf WHERE doc_id = ?').all(id);
+  if (mine.length < 5) return [];
+  const N = db.prepare("SELECT count(*) n FROM documents WHERE deleted_at = ''").get().n;
+  const idf = new Map();
+  for (const { term } of mine) {
+    const df = db.prepare('SELECT count(*) n FROM doc_tf WHERE term = ?').get(term).n;
+    idf.set(term, Math.log((N + 1) / (df + 0.5)));
+  }
+  const mineMap = new Map(mine.map((r) => [r.term, r.tf]));
+  const scores = new Map();
+  const rows = db.prepare(
+    `SELECT t.doc_id AS doc, t.term, t.tf FROM doc_tf t JOIN documents d ON d.id = t.doc_id AND d.deleted_at = ''
+     WHERE t.doc_id <> ? AND t.term IN (${placeholders(mine.length)})`).all(id, ...mine.map((r) => r.term));
+  for (const r of rows) {
+    const w = Math.log(1 + mineMap.get(r.term)) * Math.log(1 + r.tf) * idf.get(r.term) ** 2;
+    const e = scores.get(r.doc) ?? scores.set(r.doc, { score: 0, terms: [] }).get(r.doc);
+    e.score += w;
+    e.terms.push([r.term, w]);
+  }
+  const lens = new Map();
+  for (const r of db.prepare(`SELECT doc_id, sum(ln * ln) AS s FROM (SELECT doc_id, log(1 + tf) AS ln FROM doc_tf WHERE doc_id IN (${placeholders(Math.max(scores.size, 1))})) GROUP BY doc_id`).all(...(scores.size ? [...scores.keys()] : [0]))) lens.set(r.doc_id, Math.sqrt(r.s));
+  const top = [...scores.entries()]
+    .filter(([, e]) => e.terms.length >= 4)
+    .map(([doc, e]) => [doc, e.score / (lens.get(doc) || 1), e])
+    .sort((a, b) => b[1] - a[1]).slice(0, limit);
+  return rowsToDocs(top.map(([doc]) => getRow(doc))).map((d, i) => ({ ...d, sharedTerms: top[i][2].terms.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t]) => t) }));
+}
+
+/** Documentos ainda sem artigos/termos calculados (bibliotecas anteriores): processa um lote de cada vez. */
+export function backfillDerived(batch = 15) {
+  const rows = db.prepare("SELECT id FROM documents WHERE derived_v < 1 AND deleted_at = '' LIMIT ?").all(batch);
+  for (const { id } of rows) tx(() => indexLegal(id, getContent(id)));
+  return db.prepare("SELECT count(*) n FROM documents WHERE derived_v < 1").get().n;
+}
+
+/* ---------- manutenção da base de dados ---------- */
+export function dbInfo() {
+  const file = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+  const pages = db.prepare('PRAGMA page_count').get().page_count;
+  const size = db.prepare('PRAGMA page_size').get().page_size;
+  const free = db.prepare('PRAGMA freelist_count').get().freelist_count;
+  return {
+    bytes: file(DB_FILE) + file(DB_FILE + '-wal'), dbBytes: pages * size, freeBytes: free * size,
+    lastMaintenance: getSetting('lastMaintenance') || '',
+  };
+}
+
+/** Compacta o índice de pesquisa, atualiza estatísticas e (opcionalmente) recupera espaço. */
+export function maintain({ vacuum = false } = {}) {
+  const t0 = Date.now();
+  const before = dbInfo();
+  db.exec("INSERT INTO search_pages(search_pages) VALUES('optimize'); INSERT INTO search_meta(search_meta) VALUES('optimize');");
+  db.exec('ANALYZE; PRAGMA optimize;');
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  if (vacuum) db.exec('VACUUM');
+  setSetting('lastMaintenance', now());
+  const after = dbInfo();
+  return { ms: Date.now() - t0, beforeBytes: before.bytes, afterBytes: after.bytes };
 }
 
 init();

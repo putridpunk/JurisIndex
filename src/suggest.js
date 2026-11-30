@@ -1,9 +1,11 @@
-import { norm } from './util.js';
+import { norm, STOPWORDS } from './util.js';
 import { analyzeLegal } from './legal.js';
+import { findDoi } from './lookup.js';
 
 export const NATURES = [
   'Artigo científico', 'Legislação', 'Jurisprudência', 'Parecer', 'Dissertação', 'Tese',
-  'Capítulo de livro', 'Livro', 'Texto doutrinário', 'Anotação', 'Contrato / minuta', 'Outro',
+  'Capítulo de livro', 'Livro', 'Texto doutrinário', 'Anotação', 'Contrato / minuta', 'Peça processual', 'Sentença',
+  'Despacho', 'Relatório', 'Outro',
 ];
 
 const MONTHS = {
@@ -13,15 +15,7 @@ const MONTHS = {
   september: 9, october: 10, november: 11, december: 12,
 };
 
-const STOP = new Set(
-  `a o as os um uma uns umas de do da dos das em no na nos nas por para com sem sob sobre entre ate apos ante e ou mas que se como mais menos muito muita muitos muitas
-  ao aos pelo pela pelos pelas este esta estes estas esse essa esses essas aquele aquela isto isso aquilo seu sua seus suas nao sim ser foi sao era tem tem ter
-  ha foram sera serao pode podem deve devem quando onde qual quais quem cujo cuja ja tambem so apenas ainda assim entao porque pois contudo todavia porem
-  the and of to in is that for with as by on at from this are be or an not it which was were has have had their its into than also such
-  artigo artigos numero pagina paginas ponto alinea capitulo seccao titulo n.o`
-    .split(/\s+/)
-    .map(norm),
-);
+const STOP = STOPWORDS;
 
 const iso = (y, m, d) =>
   [String(y), m && String(m).padStart(2, '0'), d && String(d).padStart(2, '0')].filter(Boolean).join('-');
@@ -43,9 +37,18 @@ function detectNature(head, title) {
   const t = norm(head + ' ' + title);
   if (/\bacordao\b|supremo tribunal|tribunal da relacao|tribunal constitucional|\brelator\b|\bsumario:/.test(t)) return 'Jurisprudência';
   if (/decreto[- ]lei|decreto legislativo|\blei n\.?\s*[o°º]?|\bportaria\b|diario da republica|\bregulamento\b|\bdiretiva\b|\bdirective\b/.test(t)) return 'Legislação';
+  const top = t.slice(0, 1500);
+  if (/peticao inicial|contestacao|alegacoes|recurso de apelacao|excelentissimo senhor (doutor )?juiz|exmo\.? sr\.? (dr\.? )?juiz|requerimento de|\breclamacao\b/.test(top)) return 'Peça processual';
+  if (/\bsentenca\b/.test(t.slice(0, 700)) && /\bjuiz|tribunal\b/.test(t)) return 'Sentença';
+  if (/contrato de|contrato-promessa|minuta de|primeiro outorgante|clausula primeira|entre os outorgantes/.test(top)) return 'Contrato / minuta';
+  if (/^\s*despacho\b/.test(t) || /\bdespacho n\.?\s*[o°º]?\s*\d/.test(t.slice(0, 400))) return 'Despacho';
   if (/\bparecer\b/.test(t.slice(0, 600))) return 'Parecer';
+  if (/anotacao ao|anotacao a |comentario ao artigo/.test(top)) return 'Anotação';
+  if (/\brelatorio\b/.test(t.slice(0, 400)) && !/\brelator\b/.test(t.slice(0, 800))) return 'Relatório';
   if (/dissertacao/.test(t)) return 'Dissertação';
   if (/\btese\b|doutoramento|doutorado/.test(t.slice(0, 1500))) return 'Tese';
+  if (/\bisbn\b/.test(top)) return /^\s*capitulo\b/.test(t) ? 'Capítulo de livro' : 'Livro';
+  if (/^\s*capitulo\s+(\d+|[ivxlc]+)\b/.test(t)) return 'Capítulo de livro';
   if (/\bresumo\b|\babstract\b|palavras[- ]chave|\bkeywords?\b/.test(t)) return 'Artigo científico';
   return '';
 }
@@ -115,14 +118,32 @@ export function suggestMetadata(text, info = {}, fileName = '') {
 
   let title = (info.title || '').replace(/^microsoft word\s*-\s*/i, '').trim();
   if (badTitle(title)) {
-    title = head.find((l) => l.length >= 6 && l.length <= 220 && !/^\d+$/.test(l) && !/^(p[aá]gina|page)\b/i.test(l) && (l.match(/\p{L}/gu) || []).length > l.length / 2) || '';
+    const ti = head.findIndex((l) => l.length >= 6 && l.length <= 220 && !/^\d+$/.test(l) && !/^(p[aá]gina|page)\b/i.test(l) && !GENERIC.test(l) && (l.match(/\p{L}/gu) || []).length > l.length / 2);
+    title = ti >= 0 ? head[ti] : '';
+    // títulos longos partidos em várias linhas: junta enquanto a linha anterior ficar "aberta"
+    for (let k = 1; ti >= 0 && k < 3; k++) {
+      const nx = head[ti + k];
+      if (!nx || nx.length > 110 || /^(autor|resumo|abstract|palavras|keywords|por |by |\d)/i.test(nx)) break;
+      const open = /[\s,:–-]$|(?:^|\s)(?:de|da|do|das|dos|e|a|o|em|no|na|nas|nos|por|para|com|sem|entre|sobre|ao|à|que)$/i.test(title);
+      if (!(open || /^[a-zà-ÿ]/.test(nx))) break;
+      title += ' ' + nx;
+    }
+    title = title.replace(/\.$/, '');
   }
   if (badTitle(title)) title = fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 
   let author = (info.author || '').trim();
   if (/^(unknown|desconhecido|admin|user|utilizador|windows user)$/i.test(author)) author = '';
   const am = head.map((l) => /^(?:autor(?:es|a|as)?|author(?:s)?|por|by|elaborado por)\s*[:\-–—]\s*(.{3,150})$/i.exec(l)).find(Boolean);
-  if (am) author = am[1].trim();
+  if (am) {
+    author = am[1].trim();
+    const idx = head.findIndex((l) => l.includes(am[1]));
+    for (let k = 1; idx >= 0 && k <= 2; k++) {
+      const nx = head[idx + k];
+      if (nx && /^[A-ZÀ-Ý][\p{L}.'-]+(\s+[\p{L}.'-]+){1,4}$/u.test(nx) && !/^(resumo|abstract|palavras|keywords|introdu)/i.test(nx)) author += '; ' + nx;
+      else break;
+    }
+  }
 
   const nature = detectNature(headText, title);
 
@@ -148,5 +169,7 @@ export function suggestMetadata(text, info = {}, fileName = '') {
     source,
     keywordsFromDocument: !!kw,
     identifiers: analyzeLegal(text, { nature, title }).ids.map((i) => i.label),
+    doi: findDoi(text.slice(0, 20000)),
+    isbn: (/ISBN(?:-1[03])?[:\s]*([0-9][0-9\- ]{8,15}[0-9Xx])/i.exec(text.slice(0, 20000)) || [])[1] || '',
   };
 }
