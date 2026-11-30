@@ -388,7 +388,9 @@ blockquote { margin: 0 0 8px; padding: 8px 14px; border-left: 4px solid var(--go
 #tutorial #tutSkip { display: block; margin: 0 auto; }
 body.tutorial-on #view { padding-bottom: 340px; }
 body.tutorial-on #toasts { bottom: 330px; }
-.tut-target { outline: 4px solid #e0a82e !important; outline-offset: 5px; border-radius: 6px; position: relative; z-index: 2; }
+/* a página fica ligeiramente escurecida; só a zona realçada (e a janelinha do tutorial) ficam com cor normal */
+#tutSpot { position: fixed; z-index: 30; pointer-events: none; border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(10, 16, 28, .42); transition: left .2s, top .2s, width .2s, height .2s; }
+#tutSpot.has-target { outline: 4px solid #e0a82e; outline-offset: 0; }
 .faq { display: grid; gap: 10px; }
 .faq details { padding: 0; }
 .faq summary { cursor: pointer; padding: 14px 18px; font-weight: 600; min-height: var(--tap); }

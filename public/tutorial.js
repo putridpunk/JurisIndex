@@ -48,6 +48,8 @@ const STEPS = [
 ];
 
 let card = null;
+let spot = null; // «foco»: realça a zona e escurece ligeiramente o resto da página
+let raf = 0;
 let index = 0;
 let token = 0;
 let steps = STEPS;
@@ -59,6 +61,22 @@ async function firstDocId() {
 }
 
 function clearHighlight() { $$('.tut-target').forEach((el) => el.classList.remove('tut-target')); }
+
+// Acompanha a zona realçada (mesmo se a página se mexer) e deixa tudo à volta ligeiramente escurecido.
+function trackSpot() {
+  if (!spot) return;
+  const el = $('.tut-target');
+  const r = el?.getBoundingClientRect();
+  if (r && r.width > 0 && r.height > 0) {
+    const pad = 6;
+    Object.assign(spot.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + 2 * pad + 'px', height: r.height + 2 * pad + 'px' });
+    spot.classList.add('has-target');
+  } else {
+    Object.assign(spot.style, { left: '50%', top: '50%', width: '0px', height: '0px' });
+    spot.classList.remove('has-target');
+  }
+  raf = requestAnimationFrame(trackSpot);
+}
 
 async function waitFor(selector, ms = 3000) {
   const end = Date.now() + ms;
@@ -109,6 +127,9 @@ async function showStep(i) {
 async function finish(markDone) {
   token++;
   clearHighlight();
+  cancelAnimationFrame(raf);
+  spot?.remove();
+  spot = null;
   card?.remove();
   card = null;
   document.body.classList.remove('tutorial-on');
@@ -142,8 +163,12 @@ export function startTutorial(from = 0) {
     <div id="tutText" aria-live="polite"></div>
     <div class="tut-actions"><button type="button" class="btn" id="tutPrev">Anterior</button><button type="button" class="btn primary" id="tutNext">Seguinte</button></div>
     <button type="button" class="btn link" id="tutSkip">${SKIP_LABEL}</button>`;
-  document.body.append(card);
+  spot = document.createElement('div');
+  spot.id = 'tutSpot';
+  spot.setAttribute('aria-hidden', 'true');
+  document.body.append(spot, card);
   document.body.classList.add('tutorial-on');
+  trackSpot();
   $('#tutPrev', card).onclick = () => showStep(index - 1);
   $('#tutNext', card).onclick = next;
   $('#tutSkip', card).onclick = skip;
