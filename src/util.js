@@ -87,3 +87,15 @@ export function editDistance(a, b, max = 2) {
   }
   return d[a.length][b.length];
 }
+
+const FS_ERRORS = {
+  ENOENT: 'O ficheiro ou a pasta não existe.', EACCES: 'Sem permissão para aceder a esse local.', EPERM: 'Sem permissão para aceder a esse local.',
+  ENOSPC: 'Não há espaço livre suficiente no disco.', EBUSY: 'O ficheiro está a ser usado por outro programa.', ENOTDIR: 'O caminho indicado não é uma pasta.',
+  EEXIST: 'Esse ficheiro ou pasta já existe.', EMFILE: 'Há demasiados ficheiros abertos. Feche outros programas e tente de novo.', EROFS: 'O destino só permite leitura.',
+};
+/** Mensagem de erro sempre em português: traduz erros do sistema e esconde textos técnicos em inglês de bibliotecas. */
+export function ptError(e, fallback = 'Ocorreu um erro inesperado. Tente novamente.') {
+  if (e?.code && FS_ERRORS[e.code]) return FS_ERRORS[e.code];
+  const m = String(e?.message ?? '');
+  return /[ãõçáéíóúâêô]|\b(não|ficheiro|pasta|cópia|biblioteca|documento|indique|escolha|erro|já|está|inválid\w*|demasiad\w*|endereço|página|tente|serviço|servico)\b/i.test(m) ? m : fallback;
+}

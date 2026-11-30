@@ -18,6 +18,7 @@ import { incrementalBackup, restoreFromFolder, getAutoBackup, setAutoBackup, las
 import { watchStatus } from './watch.js';
 import { recentLogs, logFile } from './log.js';
 import { STYLES } from '../public/cite.js';
+import { ptError } from './util.js';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0'; } })();
 const flag = (k) => store.getSetting(k) === '1';
@@ -49,9 +50,10 @@ export function mountExtra(app, c) {
 
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
-    res.json({ onlineLookup: flag('onlineLookup'), ocrLangs: getOcrLangs(), ocrLangsAvailable: OCR_LANGS, autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
+    res.json({ onlineLookup: flag('onlineLookup'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: OCR_LANGS, autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
+    if ('tutorialDone' in req.body) store.setSetting('tutorialDone', req.body.tutorialDone ? '1' : '0');
     if (Array.isArray(req.body.ocrLangs)) {
       const l = req.body.ocrLangs.filter((x) => OCR_LANGS[x]);
       if (!l.length) throw httpErr(400, 'Escolha pelo menos um idioma para o OCR.');
@@ -62,7 +64,7 @@ export function mountExtra(app, c) {
   app.post('/api/lookup/doi', wrap(async (req, res) => {
     if (!flag('onlineLookup')) throw httpErr(403, 'As consultas online estão desativadas. Pode ativá-las em Manutenção.');
     let r;
-    try { r = await lookupDoi(String(req.body.doi ?? '').trim()); } catch (e) { throw httpErr(502, e.message); }
+    try { r = await lookupDoi(String(req.body.doi ?? '').trim()); } catch (e) { throw httpErr(502, ptError(e, 'O serviço de consulta não respondeu. Tente mais tarde.')); }
     if (!r) throw httpErr(404, 'Esse DOI não foi encontrado.');
     res.json(r);
   }));
@@ -80,7 +82,7 @@ export function mountExtra(app, c) {
   /* ---------- guardar uma página web ---------- */
   app.post('/api/uploads/url', wrap(async (req, res) => {
     let page;
-    try { page = await fetchPage(req.body.url); } catch (e) { throw httpErr(e instanceof FileError ? 422 : 500, e.message); }
+    try { page = await fetchPage(req.body.url); } catch (e) { throw httpErr(e instanceof FileError ? 422 : 500, ptError(e)); }
     const id = crypto.randomBytes(16).toString('hex');
     const p = path.join(TMP_DIR, id);
     let fileName, buf, h = null;
@@ -109,10 +111,10 @@ export function mountExtra(app, c) {
   app.get('/api/autobackup', requireLocal, (req, res) => res.json({ config: getAutoBackup(), last: lastIncremental() }));
   app.put('/api/autobackup', requireLocal, (req, res) => res.json({ config: tryMsg(() => setAutoBackup(req.body)), last: lastIncremental() }));
   app.post('/api/backup/incremental', requireLocal, wrap(async (req, res) => {
-    try { res.json(await incrementalBackup(req.body?.folder || getAutoBackup().folder)); } catch (e) { throw httpErr(422, e.message); }
+    try { res.json(await incrementalBackup(req.body?.folder || getAutoBackup().folder)); } catch (e) { throw httpErr(422, ptError(e)); }
   }));
   app.post('/api/restore-folder', requireLocal, wrap(async (req, res) => {
-    try { const r = await restoreFromFolder(req.body?.folder); resumeOcr(); res.json(r); } catch (e) { throw httpErr(422, e.message); }
+    try { const r = await restoreFromFolder(req.body?.folder); resumeOcr(); res.json(r); } catch (e) { throw httpErr(422, ptError(e)); }
   }));
 
   /* ---------- partilha de pacotes ---------- */

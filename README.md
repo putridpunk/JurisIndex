@@ -21,6 +21,10 @@ npm start          # http://127.0.0.1:3000
 
 Variáveis opcionais: `PORT`, `HOST` (por omissão `127.0.0.1`, apenas local), `JURIS_DATA` (pasta de dados, por omissão `./data`), `JURIS_MAX_MB` (limite por ficheiro, 100).
 
+## Primeiros passos
+
+Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que percorre a aplicação passo a passo e realça cada zona. Pode saltá-lo a qualquer momento com o botão «Já sei como a app funciona». Para o repetir quando quiser, use «Ver o tutorial» (fim do menu) ou a página «Ajuda e tutorial», que também tem respostas às perguntas mais comuns e os atalhos de teclado.
+
 ## O que faz
 
 - **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML) e imagens (JPG/PNG/WEBP/BMP). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
@@ -50,6 +54,11 @@ Tudo fica numa pasta de dados: `jurisindex.db` (SQLite) e `files/` (originais). 
 
 ```
 npm run seed        # gera ficheiros de exemplo em ./samples (incluindo um PDF digitalizado)
-npm test            # 33 testes (API, funcionalidades, unidades); corre também no GitHub Actions
+npm test            # testes (API, funcionalidades, unidades, idioma); corre também no GitHub Actions
+npm run idioma      # verifica que o texto visível está em português de Portugal
 node scripts/bench.js 1500 10    # teste de carga: 1500 PDF de 10 páginas
 ```
+
+## Língua
+
+Todo o texto da aplicação, da documentação e dos comentários está em português de Portugal. Ficam em inglês apenas o que não é texto para pessoas: nomes de ficheiros, funções e variáveis do código, palavras-chave das ferramentas (npm, GitHub Actions, Inno Setup) e os textos das licenças das fontes de letra incluídas, que são de terceiros. `npm run idioma` e o teste `test/idioma.test.js` impedem que apareçam palavras inglesas ou brasileirismos no texto visível.

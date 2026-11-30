@@ -33,8 +33,8 @@ Get-ChildItem "$stage\app\node_modules\@tesseract.js-data\*\4.0.0" -Directory -E
 $node = node -p "process.execPath"
 Copy-Item $node "$stage\JurisIndex.exe"
 
-# teste rapido: a aplicacao empacotada tem de conseguir carregar-se (apanha dependencias em falta)
-Write-Host "A verificar que a aplicacao empacotada arranca..."
+# Teste rápido: a aplicação empacotada tem de conseguir carregar-se (apanha dependências em falta).
+Write-Host "A verificar que a aplicação empacotada arranca..."
 $env:JURIS_DATA = Join-Path $env:TEMP ("jx-smoke-" + [guid]::NewGuid().ToString('N'))
 Push-Location "$stage\app"
 & "$stage\JurisIndex.exe" -e "import('./src/server.js').then(() => process.exit(0)).catch((e) => { console.error(e.message); process.exit(1); })"
@@ -42,7 +42,7 @@ $smoke = $LASTEXITCODE
 Pop-Location
 Remove-Item $env:JURIS_DATA -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:JURIS_DATA
-if ($smoke -ne 0) { throw 'A aplicacao empacotada nao arranca (ver mensagem acima).' }
+if ($smoke -ne 0) { throw 'A aplicação empacotada não arranca (ver a mensagem acima).' }
 
 Write-Host "A compilar o instalador..."
 & $iscc /Q "/DAppVersion=$version" installer\JurisIndex.iss

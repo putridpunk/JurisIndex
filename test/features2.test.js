@@ -243,6 +243,10 @@ test('manutenção, diagnóstico, definições e consulta DOI (desativada por om
   assert.equal((await send('PUT', '/api/settings', { ocrLangs: [] })).status, 400);
   assert.equal((await send('PUT', '/api/settings', { ocrLangs: ['por', 'eng'], onlineLookup: false })).status, 200);
   assert.deepEqual((await j('/api/settings')).body.ocrLangs, ['por', 'eng']);
+  // tutorial: aparece na primeira utilização e deixa de aparecer depois de visto ou saltado
+  assert.equal((await j('/api/settings')).body.tutorialDone, false);
+  await send('PUT', '/api/settings', { tutorialDone: true });
+  assert.equal((await j('/api/settings')).body.tutorialDone, true);
   assert.equal((await j('/api/ping')).body.ok, true);
   assert.equal((await send('POST', '/api/shutdown', {})).status, 200); // em testes não termina o processo
 });

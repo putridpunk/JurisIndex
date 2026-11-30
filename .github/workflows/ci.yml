@@ -1,20 +1,28 @@
-name: CI
+name: Testes automáticos
 on:
   push:
   pull_request:
 jobs:
-  test:
+  testes:
+    name: Testes em ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Obter o código
+        uses: actions/checkout@v4
+      - name: Instalar o Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm run seed
-      - run: npm test
+      - name: Instalar as dependências
+        run: npm ci
+      - name: Gerar os ficheiros de exemplo
+        run: npm run seed
+      - name: Verificar que o texto está em português de Portugal
+        run: npm run idioma
+      - name: Correr os testes
+        run: npm test

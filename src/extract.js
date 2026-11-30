@@ -219,7 +219,8 @@ export async function extractText(filePath, ext) {
     }
   } catch (e) {
     if (e instanceof FileError) throw e;
-    throw new FileError(`Não foi possível ler o ficheiro (${e.message || 'formato inválido'}). Pode estar corrompido ou protegido por palavra-passe.`);
+    console.error('Falha ao ler ' + ext + ': ' + (e.message || e)); // o detalhe técnico fica no registo, não no ecrã
+    throw new FileError('Não foi possível ler o ficheiro. Pode estar corrompido ou protegido por palavra-passe.');
   }
   const text = pages.join('\n\n').trim();
   const totalChars = pages.reduce((n, p) => n + p.length, 0);

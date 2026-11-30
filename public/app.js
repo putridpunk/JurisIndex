@@ -16,6 +16,8 @@ import articles from './views/articles.js';
 import review from './views/review.js';
 import bibliography from './views/bibliography.js';
 import diagnostics from './views/diagnostics.js';
+import help from './views/help.js';
+import { startTutorial } from './tutorial.js';
 
 initA11y();
 
@@ -34,6 +36,7 @@ const routes = [
   [/^\/artigos$/, articles, '/artigos'],
   [/^\/rever$/, review, '/library'],
   [/^\/bibliografia$/, bibliography, '/library'],
+  [/^\/ajuda$/, help, '/ajuda'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 
@@ -80,6 +83,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('#a11yBtn').onclick = openA11yDialog;
+$('#tutBtn').onclick = () => startTutorial(0);
 $('#a11yTop').onclick = openA11yDialog;
 
 // sinal de vida: a aplicação instalada fecha-se sozinha quando a janela é fechada e não há trabalho em curso
@@ -88,6 +92,8 @@ setInterval(() => { if (alive) fetch('/api/ping').catch(() => {}); }, 20_000);
 
 // "Fechar o JurisIndex" só existe na versão instalada (a versão de desenvolvimento fecha-se no terminal)
 getSettings().then((s) => {
+  // na primeira utilização o tutorial abre sozinho (pode ser saltado e repetido em «Ajuda e tutorial»)
+  if (!s.tutorialDone) startTutorial(0);
   if (!s.installed) return;
   const q = $('#quitBtn');
   q.hidden = false;

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { FILES_DIR, TMP_DIR, splitKeywords } from './db.js';
+import { ptError } from './util.js';
 import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
 import { NATURES, suggestMetadata } from './suggest.js';
@@ -68,7 +69,7 @@ const tryMsg = (fn) => {
   try {
     return fn();
   } catch (e) {
-    throw e.status ? e : httpErr(400, e.message);
+    throw e.status ? e : httpErr(400, ptError(e));
   }
 };
 
@@ -525,7 +526,7 @@ app.post(
       resumeOcr();
       res.json(r);
     } catch (e) {
-      throw httpErr(422, e.message || 'Não foi possível restaurar a cópia de segurança.');
+      throw httpErr(422, ptError(e, 'Não foi possível restaurar a cópia de segurança.'));
     } finally {
       await rm(req.file.path);
     }
@@ -537,7 +538,7 @@ app.put('/api/watch', requireLocal, wrap(async (req, res) => {
   try {
     await setWatchConfig(req.body);
   } catch (e) {
-    throw httpErr(400, e.message);
+    throw httpErr(400, ptError(e));
   }
   res.json(watchStatus());
 }));
