@@ -6,6 +6,7 @@ import path from 'node:path';
 
 process.env.JURIS_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'juris-'));
 const { app } = await import('../src/server.js');
+const { closePools } = await import('../src/pool.js');
 let server, base;
 before(
   () =>
@@ -16,7 +17,7 @@ before(
       });
     }),
 );
-after(() => server.close());
+after(async () => { server.close(); server.closeAllConnections?.(); await closePools(); });
 
 const j = async (url, opts) => {
   const r = await fetch(base + url, opts);
@@ -138,12 +139,18 @@ test('ciclo completo: pesquisa, filtros, edição, substituição, eliminação'
   assert.ok(st.byNature.length >= 3);
   assert.ok((await j('/api/facets')).body.authors.some((x) => x.value === 'Maria Helena Antunes'));
 
-  // eliminar remove ficheiro e índice
+  // eliminar envia para a lixeira (fora de listas e pesquisas, ficheiro mantido); restaurar e eliminar de vez
   const dir = path.join(process.env.JURIS_DATA, 'files');
   const n = fs.readdirSync(dir).length;
   assert.equal((await j(`/api/documents/${b.doc.id}`, { method: 'DELETE' })).status, 204);
-  assert.equal(fs.readdirSync(dir).length, n - 1);
+  assert.equal(fs.readdirSync(dir).length, n);
   assert.equal((await s({ q: 'videovigilancia' })).total, 0);
+  assert.ok((await j('/api/trash')).body.documents.some((x) => x.id === b.doc.id));
+  assert.equal((await send('POST', '/api/trash/restore', { ids: [b.doc.id] })).body.updated, 1);
+  assert.equal((await s({ q: 'videovigilancia' })).total, 1);
+  await j(`/api/documents/${b.doc.id}`, { method: 'DELETE' });
+  assert.equal((await send('POST', '/api/trash/purge', { ids: [b.doc.id] })).body.updated, 1);
+  assert.equal(fs.readdirSync(dir).length, n - 1);
   assert.equal((await j(`/api/documents/${b.doc.id}`)).status, 404);
 });
 
@@ -208,7 +215,8 @@ test('favoritos, acessos recentes, relacionados, histórico, termos, lote e expo
 
   // eliminar em lote apaga ficheiros
   assert.equal((await send('POST', '/api/bulk', { ids: [c.doc.id], action: 'delete' })).body.updated, 1);
-  assert.equal((await j(`/api/documents/${c.doc.id}`)).status, 404);
+  assert.ok((await j(`/api/documents/${c.doc.id}`)).body.deletedAt);
+  assert.ok(!(await s({ q: 'Código Civil' })).results.some((x) => x.id === c.doc.id));
 });
 
 test('importação de pasta: guarda de imediato, ignora duplicados, usa pasta como categoria e etiqueta', async () => {

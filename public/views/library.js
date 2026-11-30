@@ -1,0 +1,140 @@
+import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate } from '../core.js';
+import { pager, exportDialog, collectionDialog, suggestField, bindSuggest } from '../components.js';
+
+const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', category: 'Categoria', collection: 'Coleção', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
+const hasFilters = (params) => Object.keys(FILTER_LABELS).some((k) => params[k]);
+
+export default async function library({ params, live }) {
+  const sort = params.sort || (params.q ? 'relevance' : 'title');
+  const order = params.order || (sort === 'added' || sort === 'date' ? 'desc' : 'asc');
+  const pageSize = ['25', '50', '100'].includes(params.pageSize) ? params.pageSize : '25';
+  const [f, r, cols] = await Promise.all([getFacets(), api('/search?' + qs({ ...params, sort, order, pageSize })), api('/collections')]);
+  if (!live()) return;
+  const col = params.collection ? cols.find((c) => String(c.id) === params.collection) : null;
+  const selected = new Set();
+
+  const th = (key, label) => {
+    const next = sort === key && order === 'asc' ? 'desc' : 'asc';
+    const arrow = sort === key ? (order === 'asc' ? ' (A→Z)' : ' (Z→A)') : '';
+    return `<th class="${sort === key ? 'sorted' : ''}" ${sort === key ? `aria-sort="${order === 'asc' ? 'ascending' : 'descending'}"` : ''}><a href="#/library?${qs({ ...params, sort: key, order: next, page: '' })}" title="Ordenar por ${label.toLowerCase()}">${label}${arrow}</a></th>`;
+  };
+  const sel = (id, label, list, key, all = 'Todos') => `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-key="${key}">${options(list, params[key], all)}</select></div>`;
+  const sortOpts = [['title:asc', 'Título (A→Z)'], ['title:desc', 'Título (Z→A)'], ['author:asc', 'Autor (A→Z)'], ['date:desc', 'Data (mais recente)'], ['date:asc', 'Data (mais antiga)'], ['added:desc', 'Adicionados recentemente'], ...(params.q ? [['relevance:asc', 'Relevância']] : [])];
+  const curSort = sort === 'relevance' ? 'relevance:asc' : `${sort}:${order}`;
+  const title = col ? col.name : params.favorite ? 'Favoritos' : params.ocr ? 'Documentos sem texto pesquisável' : 'Biblioteca';
+
+  const filterChips = Object.entries(FILTER_LABELS).filter(([k]) => params[k]).map(([k, l]) => {
+    const rest = { ...params }; delete rest[k]; delete rest.page;
+    const val = k === 'collection' ? col?.name || params[k] : params[k];
+    return `<span class="chip">${k === 'favorite' || k === 'ocr' ? l : `${l}: ${esc(val)}`}<a href="#/library?${qs(rest)}">Remover filtro</a></span>`;
+  });
+
+  view.innerHTML = `
+    <div class="page-head"><div><h1>${esc(title)}</h1><p>${col?.description ? esc(col.description) + ' · ' : ''}${plural(r.total, 'documento', 'documentos')}${hasFilters(params) ? ' com os filtros aplicados' : ' na biblioteca'}.</p></div>
+      <div class="actions"><a class="btn accent" href="#/upload">Adicionar documento</a></div></div>
+    <div class="lib">
+      <aside class="filters" aria-label="Filtros"><h2>Filtrar por</h2>
+        ${sel('f1', 'Natureza do documento', f.natures, 'natureIs')}${sel('f2', 'Categoria', f.categories, 'category')}
+        <div class="field"><label for="f6">Coleção</label><select id="f6" data-key="collection"><option value="">Todas</option>${cols.map((c) => `<option value="${c.id}" ${String(c.id) === params.collection ? 'selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('')}</select></div>
+        ${suggestField('f3', 'Autor', 'author', params.authorIs)}${suggestField('f4', 'Palavra-chave', 'keyword', params.keywordIs)}${suggestField('f5', 'Etiqueta', 'tag', params.tagIs)}
+        <label class="check"><input type="checkbox" id="favOnly" ${params.favorite ? 'checked' : ''}> Apenas favoritos</label>
+        <label class="check"><input type="checkbox" id="ocrOnly" ${params.ocr ? 'checked' : ''}> Só sem texto pesquisável</label>
+        ${hasFilters(params) ? '<a class="btn" href="#/library" style="width:100%;margin-top:8px">Limpar filtros</a>' : ''}
+      </aside>
+      <section aria-label="Lista de documentos">
+        <div class="libbar">
+          <form id="libSearch"><label class="sr" for="libQ">Pesquisar nesta lista</label><input id="libQ" type="search" value="${esc(params.q || '')}" placeholder="Pesquisar na biblioteca…" autocomplete="off"><button class="btn primary">Pesquisar</button></form>
+          <label class="sr" for="sortSel">Ordenar por</label>
+          <select id="sortSel">${sortOpts.map(([v, l]) => `<option value="${v}" ${v === curSort ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <label class="sr" for="psSel">Documentos por página</label>
+          <select id="psSel">${['25', '50', '100'].map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n} por página</option>`).join('')}</select>
+          <button class="btn" id="expAll" ${r.total ? '' : 'disabled'}>Exportar lista</button>
+          <button class="btn" id="saveSearch" ${hasFilters(params) ? '' : 'disabled'} title="Guarda os filtros atuais para os repetir com um clique">Guardar esta pesquisa</button>
+        </div>
+        ${filterChips.length ? `<div class="active-filters"><span class="muted">Filtros ativos:</span>${filterChips.join('')}<a href="#/library">Limpar tudo</a></div>` : ''}
+        <div id="bulk"></div>
+        ${r.results.length ? `<div class="tablewrap"><table class="docs"><thead><tr>
+          <th class="cb"><label class="sr" for="selAll">Selecionar todos desta página</label><input type="checkbox" id="selAll"></th>
+          ${th('title', 'Título')}${th('author', 'Autor')}${th('nature', 'Natureza')}${th('date', 'Data')}<th>Palavras-chave</th></tr></thead><tbody>
+          ${r.results.map((d) => `<tr data-id="${d.id}">
+            <td class="cb"><label class="sr" for="c${d.id}">Selecionar ${esc(d.title)}</label><input type="checkbox" id="c${d.id}" data-sel="${d.id}"></td>
+            <td><a class="doc-title" href="#/doc/${d.id}${params.q ? '?' + qs({ q: params.q, page: d.snippetPage }) : ''}">${extBadge(d.ext)}${esc(d.title)}</a>${favMark(d)}${ocrMark(d)}
+              ${d.snippet ? `<div class="muted" style="margin-top:4px">${d.snippetPage ? `<b>pág. ${d.snippetPage}</b> · ` : ''}${d.snippet}</div>` : ''}</td>
+            <td>${esc(d.author)}</td>
+            <td>${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}</td>
+            <td style="white-space:nowrap">${esc(fmtDate(d.date))}</td>
+            <td><div class="chips">${kwChips(d.keywords.slice(0, 4))}</div></td></tr>`).join('')}
+        </tbody></table></div>${pager(r, { path: '/library', params: { ...params, sort, order, pageSize } })}`
+        : `<div class="card empty"><h2>${hasFilters(params) ? 'Nenhum documento corresponde à sua pesquisa' : 'A biblioteca está vazia'}</h2><p>${hasFilters(params) ? 'Experimente remover alguns filtros ou usar termos mais curtos.' : 'Adicione os seus documentos para começar a organizá-los.'}</p>${hasFilters(params) ? '<a class="btn" href="#/library">Limpar filtros</a>' : '<a class="btn primary lg" href="#/upload">Adicionar documento</a>'}</div>`}
+      </section>
+    </div>`;
+
+  const nav = (patch) => { const p = { ...params, ...patch }; delete p.page; go('/library', p); };
+  $$('.filters select').forEach((s) => (s.onchange = () => nav({ [s.dataset.key]: s.value })));
+  const keyOf = { author: 'authorIs', keyword: 'keywordIs', tag: 'tagIs' };
+  bindSuggest($('.filters'), (kind, value) => nav({ [keyOf[kind]]: value }));
+  $('#favOnly').onchange = (e) => nav({ favorite: e.target.checked ? '1' : '' });
+  $('#ocrOnly').onchange = (e) => nav({ ocr: e.target.checked ? 'needed' : '' });
+  $('#libSearch').onsubmit = (e) => {
+    e.preventDefault();
+    const q = $('#libQ').value.trim();
+    remember(q);
+    nav({ q, sort: q ? 'relevance' : params.sort === 'relevance' ? '' : params.sort, order: '' });
+  };
+  $('#sortSel').onchange = (e) => { const [s, o] = e.target.value.split(':'); nav({ sort: s, order: o }); };
+  $('#psSel').onchange = (e) => nav({ pageSize: e.target.value });
+  $('#expAll').onclick = () => exportDialog(plural(r.total, 'documento', 'documentos') + ' desta lista', { ...params, sort, order });
+  $('#saveSearch').onclick = async () => {
+    const v = await dialog({ title: 'Guardar esta pesquisa', text: 'Fica disponível no painel e na página de pesquisa.', ok: 'Guardar',
+      fields: `<div class="field"><label for="ss_name">Nome</label><input id="ss_name" name="name" required maxlength="120" value="${esc(title)}"></div>` });
+    if (!v?.name.trim()) return;
+    const q = { ...params }; delete q.page;
+    try { await api('/saved-searches', jsonOpts('POST', { name: v.name, route: '/library', query: qs(q) })); toast('Pesquisa guardada.'); } catch (e) { toast(e.message, true); }
+  };
+
+  /* seleção e ações em lote */
+  const renderBulk = () => {
+    const n = selected.size;
+    $$('tbody tr', view).forEach((tr) => tr.classList.toggle('sel', selected.has(+tr.dataset.id)));
+    $('#bulk').innerHTML = n ? `<div class="bulkbar" role="region" aria-label="Ações sobre a seleção"><b>${plural(n, 'selecionado', 'selecionados')}</b>
+      <button class="btn sm" data-b="setCategory">Atribuir categoria</button><button class="btn sm" data-b="addToCollection">Adicionar a coleção</button>
+      ${col ? '<button class="btn sm" data-b="removeFromCollection">Retirar desta coleção</button>' : ''}
+      <button class="btn sm" data-b="addTag">Adicionar etiqueta</button><button class="btn sm" data-b="removeTag">Retirar etiqueta</button><button class="btn sm" data-b="addKeyword">Adicionar palavra-chave</button>
+      <button class="btn sm" data-b="favorite">Marcar como favoritos</button><button class="btn sm" data-b="unfavorite">Retirar dos favoritos</button>
+      <button class="btn sm" data-b="export">Exportar seleção</button><button class="btn sm danger" data-b="delete">Enviar para a lixeira</button><button class="btn sm" data-b="clear">Limpar seleção</button></div>` : '';
+    const all = $('#selAll');
+    if (all) { all.checked = n > 0 && $$('[data-sel]').every((c) => c.checked); all.indeterminate = n > 0 && !all.checked; }
+    $$('[data-b]').forEach((b) => (b.onclick = () => bulk(b.dataset.b)));
+  };
+  async function bulk(action) {
+    const ids = [...selected], n = plural(ids.length, 'documento', 'documentos');
+    if (action === 'clear') { selected.clear(); $$('[data-sel]').forEach((c) => (c.checked = false)); return renderBulk(); }
+    if (action === 'export') return exportDialog(n, { ids: ids.join(',') });
+    const body = { ids, action };
+    if (action === 'delete') {
+      if (!(await confirmDlg('Enviar para a lixeira?', `${n} ficarão na lixeira durante 30 dias e podem ser restaurados nesse prazo.`, `Enviar ${n} para a lixeira`))) return;
+    } else if (action === 'removeFromCollection') {
+      try { await api(`/collections/${params.collection}/docs`, jsonOpts('DELETE', { ids })); toast(`${n} retirados da coleção.`); invalidate(); return refresh(); } catch (e) { return toast(e.message, true); }
+    } else if (action === 'addToCollection') {
+      const c = await collectionDialog(`Os ${n} selecionados serão adicionados à coleção.`);
+      if (!c) return;
+      Object.assign(body, c.id ? { value: c.id } : { newName: c.newName });
+    } else if (['setCategory', 'addTag', 'removeTag', 'addKeyword'].includes(action)) {
+      const t = { setCategory: ['Atribuir categoria', 'Categoria', `Os ${n} passam a pertencer a esta categoria (substitui a anterior).`],
+        addTag: ['Adicionar etiqueta', 'Etiqueta', `A etiqueta é acrescentada a ${n}.`], removeTag: ['Retirar etiqueta', 'Etiqueta a retirar', `A etiqueta é retirada de ${n}. Os documentos não são eliminados.`],
+        addKeyword: ['Adicionar palavra-chave', 'Palavra-chave', `A palavra-chave é acrescentada a ${n}.`] }[action];
+      const v = await dialog({ title: t[0], text: t[2], ok: 'Aplicar', fields: `<div class="field"><label for="b_value">${t[1]}</label><input id="b_value" name="value" required maxlength="100" autocomplete="off"></div>` });
+      if (!v) return;
+      body.value = v.value;
+    }
+    try {
+      const res = await api('/bulk', jsonOpts('POST', body));
+      invalidate();
+      toast(action === 'delete' ? `${plural(res.updated, 'documento enviado', 'documentos enviados')} para a lixeira.` : `Alteração aplicada a ${plural(res.updated, 'documento', 'documentos')}.`);
+      refresh();
+    } catch (e) { toast(e.message, true); }
+  }
+  $$('[data-sel]').forEach((c) => (c.onchange = () => { c.checked ? selected.add(+c.dataset.sel) : selected.delete(+c.dataset.sel); renderBulk(); }));
+  const all = $('#selAll');
+  if (all) all.onchange = () => { $$('[data-sel]').forEach((c) => { c.checked = all.checked; all.checked ? selected.add(+c.dataset.sel) : selected.delete(+c.dataset.sel); }); renderBulk(); };
+}

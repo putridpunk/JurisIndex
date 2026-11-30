@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
+import { createCanvas } from '@napi-rs/canvas';
 
 fs.mkdirSync('samples', { recursive: true });
 
@@ -57,4 +58,19 @@ fs.writeFileSync(
   'Decreto-Lei n.º 47344/1966\nDiário da República, 25 de novembro de 1966\nCódigo Civil\nArtigo 1.º\nObjeto\nO presente diploma aprova o Código Civil. Legislação básica de direito privado, obrigações e contratos.\n',
   'utf8',
 );
+// PDF "digitalizado": só imagens, sem texto selecionável (para testar o OCR)
+{
+  const c = createCanvas(1240, 900);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 1240, 900); g.fillStyle = '#000'; g.font = '46px sans-serif';
+  ['Acórdão do Tribunal da Relação de Lisboa', 'A prescrição das dívidas tributárias', 'interrompe-se com a citação do devedor.'].forEach((t, i) => g.fillText(t, 60, 120 + i * 90));
+  await new Promise((resolve) => {
+    const doc = new PDFDocument({ size: [620, 450] });
+    const s = fs.createWriteStream('samples/digitalizado.pdf');
+    doc.pipe(s);
+    doc.image(c.toBuffer('image/png'), 0, 0, { width: 620 });
+    doc.end();
+    s.on('finish', resolve);
+  });
+}
 console.log('samples/ gerados');

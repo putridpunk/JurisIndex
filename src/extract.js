@@ -3,6 +3,7 @@ import mammoth from 'mammoth';
 import JSZip from 'jszip';
 import WordExtractor from 'word-extractor';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { chunkPlain } from './util.js';
 
 export const TYPES = {
   pdf: { mime: 'application/pdf', label: 'PDF' },
@@ -71,19 +72,22 @@ async function parsePdf(filePath) {
   });
   const pdf = await task.promise;
   try {
-    const parts = [];
+    const pages = [];
     let chars = 0;
-    for (let i = 1; i <= pdf.numPages && chars < MAX_CONTENT_CHARS; i++) {
-      const page = await pdf.getPage(i);
-      const tc = await page.getTextContent();
+    for (let i = 1; i <= pdf.numPages; i++) {
       let t = '';
-      for (const it of tc.items) t += it.str + (it.hasEOL ? '\n' : ' ');
-      parts.push(t);
-      chars += t.length;
-      page.cleanup();
+      if (chars < MAX_CONTENT_CHARS) {
+        const page = await pdf.getPage(i);
+        const tc = await page.getTextContent();
+        for (const it of tc.items) t += it.str + (it.hasEOL ? '\n' : ' ');
+        page.cleanup();
+        t = cleanText(t);
+        chars += t.length;
+      }
+      pages.push(t);
     }
     const meta = await pdf.getMetadata().catch(() => null);
-    return { text: parts.join('\n\n'), info: meta?.info || {}, pages: pdf.numPages };
+    return { pages, info: meta?.info || {}, numPages: pdf.numPages };
   } finally {
     await task.destroy();
   }
@@ -94,49 +98,61 @@ function pdfDate(s) {
   return m ? [m[1], m[2], m[3]].filter(Boolean).join('-') : '';
 }
 
-/** Extrai texto integral + metadados incorporados. Nunca lança por falta de texto (devolve avisos). */
+/**
+ * Extrai o texto (por página nos PDF, em blocos nos restantes formatos) e os metadados incorporados.
+ * Nunca lança por falta de texto: devolve avisos e `needsOcr`.
+ */
 export async function extractText(filePath, ext) {
   const warnings = [];
   const info = {};
-  let text = '';
+  let pages = [];
+  let paged = false;
   try {
     if (ext === 'pdf') {
       const data = await parsePdf(filePath);
-      text = data.text;
+      pages = data.pages;
+      paged = true;
       info.title = data.info.Title;
       info.author = data.info.Author;
       info.created = pdfDate(data.info.CreationDate);
-      info.pages = data.pages;
-    } else if (ext === 'docx') {
-      text = (await mammoth.extractRawText({ path: filePath })).value;
-      try {
-        const zip = await JSZip.loadAsync(await fs.readFile(filePath));
-        const core = await zip.file('docProps/core.xml')?.async('string');
-        if (core) {
-          const g = (tag) => new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(core)?.[1]?.trim();
-          info.title = g('dc:title');
-          info.author = g('dc:creator');
-          info.created = (g('dcterms:created') || '').slice(0, 10);
-        }
-      } catch {}
-    } else if (ext === 'doc') {
-      const d = await new WordExtractor().extract(filePath);
-      text = d.getBody();
+      info.pages = data.numPages;
     } else {
-      text = decodeText(await fs.readFile(filePath));
+      let text = '';
+      if (ext === 'docx') {
+        text = (await mammoth.extractRawText({ path: filePath })).value;
+        try {
+          const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+          const core = await zip.file('docProps/core.xml')?.async('string');
+          if (core) {
+            const g = (tag) => new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(core)?.[1]?.trim();
+            info.title = g('dc:title');
+            info.author = g('dc:creator');
+            info.created = (g('dcterms:created') || '').slice(0, 10);
+          }
+        } catch {}
+      } else if (ext === 'doc') {
+        text = (await new WordExtractor().extract(filePath)).getBody();
+      } else {
+        text = decodeText(await fs.readFile(filePath));
+      }
+      pages = chunkPlain(cleanText(text));
     }
   } catch (e) {
     throw new FileError(`Não foi possível ler o ficheiro (${e.message || 'formato inválido'}). Pode estar corrompido ou protegido por palavra-passe.`);
   }
-  text = cleanText(text);
-  if (text.length < 20) {
+  const text = pages.join('\n\n').trim();
+  const totalChars = pages.reduce((n, p) => n + p.length, 0);
+  const needsOcr = ext === 'pdf' && info.pages > 0 && totalChars / info.pages < 40;
+  if (totalChars < 20) {
     warnings.push(
       ext === 'pdf'
-        ? 'Não foi encontrado texto neste PDF (possivelmente digitalizado). O documento será guardado, mas a pesquisa por conteúdo não o encontrará.'
+        ? 'Este PDF não tem texto selecionável (provavelmente foi digitalizado). Pode torná-lo pesquisável com OCR.'
         : 'Não foi encontrado texto no documento; a pesquisa por conteúdo não o encontrará.',
     );
+  } else if (needsOcr) {
+    warnings.push('Este PDF tem muito pouco texto por página (possivelmente digitalizado). O OCR pode melhorar a pesquisa.');
   }
-  return { text, info, warnings };
+  return { text, pages, paged, info, warnings, needsOcr };
 }
 
 /** HTML seguro para pré-visualização de DOCX. */

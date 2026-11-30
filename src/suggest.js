@@ -1,4 +1,5 @@
-import { norm } from './db.js';
+import { norm } from './util.js';
+import { analyzeLegal } from './legal.js';
 
 export const NATURES = [
   'Artigo científico', 'Legislação', 'Jurisprudência', 'Parecer', 'Dissertação', 'Tese',
@@ -146,5 +147,6 @@ export function suggestMetadata(text, info = {}, fileName = '') {
     date: findDate(headText) || info.created || '',
     source,
     keywordsFromDocument: !!kw,
+    identifiers: analyzeLegal(text, { nature, title }).ids.map((i) => i.label),
   };
 }
