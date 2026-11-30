@@ -241,6 +241,61 @@ app.delete(
   }),
 );
 
+/* ---------- importação em massa (pastas): guarda de imediato com metadados sugeridos ---------- */
+app.post(
+  '/api/import',
+  upload.array('files', 25),
+  wrap(async (req, res) => {
+    const files = req.files || [];
+    if (!files.length) throw httpErr(400, 'Nenhum ficheiro recebido.');
+    const paths = [].concat(req.body.paths ?? []);
+    const useFolder = req.body.folderCategory === '1';
+    const tag = String(req.body.tag || '').trim().slice(0, 60);
+    const out = [];
+    for (const [i, f] of files.entries()) {
+      const fileName = fixName(f.originalname);
+      const rel = String(paths[i] || fileName).slice(0, 500);
+      try {
+        const { ext, mime } = await validateFile(f.path, fileName);
+        const sha = await sha256(f.path);
+        const dup = store.findByHash(sha);
+        if (dup) {
+          await rm(f.path);
+          out.push({ fileName, rel, status: 'duplicate', duplicateOf: dup });
+          continue;
+        }
+        const { text, info } = await extractText(f.path, ext);
+        const s = suggestMetadata(text, info, fileName);
+        const parts = rel.split('/');
+        const folder = parts.length > 1 ? parts[parts.length - 2] : '';
+        const validDate = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(s.date);
+        const meta = cleanMeta({
+          ...s,
+          title: s.title || fileName.replace(/\.[^.]+$/, ''),
+          date: validDate ? s.date : '',
+          tags: tag ? [tag] : [],
+          category: useFolder ? folder : '',
+        });
+        const storedName = `${crypto.randomUUID()}.${ext}`;
+        await fs.rename(f.path, path.join(FILES_DIR, storedName));
+        let id;
+        try {
+          id = store.createDocument(meta, { fileName, storedName, ext, mime, size: f.size, sha256: sha }, text);
+        } catch (e) {
+          await rm(path.join(FILES_DIR, storedName));
+          throw e;
+        }
+        out.push({ fileName, rel, status: 'imported', id, title: meta.title, noText: text.length < 20 });
+      } catch (e) {
+        await rm(f.path);
+        if (!(e instanceof FileError)) console.error(e);
+        out.push({ fileName, rel, status: 'error', error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro.' });
+      }
+    }
+    res.json(out);
+  }),
+);
+
 /* pré-visualização de um carregamento ainda não guardado */
 app.get(
   '/api/uploads/:id/preview',

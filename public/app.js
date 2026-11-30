@@ -426,12 +426,108 @@ async function uploadView() {
     <ol class="steps"><li>Escolha os ficheiros</li><li>Reveja os dados sugeridos</li><li>Guarde na biblioteca</li></ol>
     <label class="drop" id="drop" for="pick"><strong>Arraste os ficheiros para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
     <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt">
+    <section class="card" style="margin-top:18px" aria-labelledby="folderH">
+      <h2 id="folderH">Importar uma pasta inteira</h2>
+      <p class="muted" style="margin:6px 0 14px">Para bibliotecas já organizadas em pastas. Os documentos de todas as subpastas são guardados de uma vez, com os dados sugeridos, e pode revê-los depois. Também pode arrastar uma pasta para a zona acima.</p>
+      <label class="btn" for="pickDir">Escolher pasta no computador</label>
+      <input id="pickDir" type="file" webkitdirectory class="sr">
+      <div id="folderPanel"></div>
+    </section>
     <div id="queue"></div>`;
   const drop = $('#drop'), pick = $('#pick');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-  drop.addEventListener('drop', (e) => handleFiles([...e.dataTransfer.files]));
+  drop.addEventListener('drop', async (e) => {
+    const entries = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+    if (entries.some((en) => en.isDirectory)) folderFlow(await collectEntries(entries));
+    else handleFiles([...e.dataTransfer.files]);
+  });
   pick.onchange = () => { handleFiles([...pick.files]); pick.value = ''; };
+  $('#pickDir').onchange = (e) => {
+    folderFlow([...e.target.files].map((file) => ({ file, rel: file.webkitRelativePath || file.name })));
+    e.target.value = '';
+  };
+
+  /* ----- importação de pastas ----- */
+  const SUPPORTED = /\.(pdf|docx|doc|txt)$/i;
+  async function collectEntries(entries) {
+    const out = [];
+    const readAll = (reader) => new Promise((res, rej) => {
+      const acc = [];
+      const next = () => reader.readEntries((b) => (b.length ? (acc.push(...b), next()) : res(acc)), rej);
+      next();
+    });
+    const walk = async (en, base) => {
+      if (en.isFile) out.push({ file: await new Promise((res, rej) => en.file(res, rej)), rel: base + en.name });
+      else for (const child of await readAll(en.createReader())) await walk(child, base + en.name + '/');
+    };
+    for (const en of entries) await walk(en, '');
+    return out;
+  }
+  let importing = false;
+  function folderFlow(all) {
+    const panel = $('#folderPanel');
+    const items = all.filter((i) => SUPPORTED.test(i.file.name) && !i.file.name.startsWith('~$'));
+    const ignored = all.length - items.length;
+    if (!items.length) {
+      panel.innerHTML = `<div class="notice warn" style="margin-top:14px">${all.length ? 'Não foram encontrados PDF, DOCX, DOC ou TXT nesta pasta.' : 'A pasta está vazia, ou o browser não deixou ler o seu conteúdo.'}</div>`;
+      return;
+    }
+    const root = items[0].rel.split('/')[0];
+    const size = items.reduce((n, i) => n + i.file.size, 0);
+    panel.innerHTML = `<div class="notice info" style="margin-top:14px">Pasta <b>${esc(root)}</b>: ${plural(items.length, 'documento encontrado', 'documentos encontrados')} (${fmtSize(size)})${ignored ? `; ${plural(ignored, 'ficheiro ignorado', 'ficheiros ignorados')} por não ${ignored === 1 ? 'ser' : 'serem'} PDF, Word ou texto` : ''}.</div>
+      <label class="check"><input type="checkbox" id="optCat" checked> Usar o nome da subpasta de cada documento como categoria</label>
+      <label class="check"><input type="checkbox" id="optTag" checked> Marcar os documentos com a etiqueta “Por rever”, para os rever depois</label>
+      <p class="hint">Ficheiros que já existem na biblioteca são ignorados. Os dados (título, autor, palavras-chave…) são sugeridos automaticamente e podem ser corrigidos mais tarde na ficha de cada documento ou em lote.</p>
+      <div class="actions"><button class="btn primary lg" id="goImport">Importar ${plural(items.length, 'documento', 'documentos')}</button><button class="btn lg" id="cancelImport">Cancelar</button></div>`;
+    $('#cancelImport').onclick = () => (panel.innerHTML = '');
+    $('#goImport').onclick = () => runImport(items, { folderCategory: $('#optCat').checked, tag: $('#optTag').checked ? 'Por rever' : '' });
+  }
+  async function runImport(items, opts) {
+    if (importing) return;
+    importing = true;
+    let cancelled = false, done = 0;
+    const panel = $('#folderPanel');
+    const results = [];
+    panel.innerHTML = `<div style="margin-top:16px"><p id="impMsg" aria-live="polite"></p><progress id="impBar" max="${items.length}" value="0" style="width:100%;height:18px"></progress>
+      <p class="hint">Não feche esta página até terminar.</p><button class="btn" id="impStop">Parar importação</button></div>`;
+    $('#impStop').onclick = () => { cancelled = true; $('#impStop').disabled = true; };
+    const tick = () => { $('#impMsg').textContent = `A importar… ${done} de ${items.length}`; $('#impBar').value = done; };
+    const send = async (batch) => {
+      const fd = new FormData();
+      batch.forEach((i) => { fd.append('files', i.file); fd.append('paths', i.rel); });
+      fd.append('folderCategory', opts.folderCategory ? '1' : '');
+      fd.append('tag', opts.tag);
+      return api('/import', { method: 'POST', body: fd });
+    };
+    tick();
+    for (let i = 0; i < items.length && !cancelled;) {
+      const batch = []; let bytes = 0;
+      while (i < items.length && batch.length < 10 && (!batch.length || bytes + items[i].file.size < 80e6)) { bytes += items[i].file.size; batch.push(items[i++]); }
+      try {
+        results.push(...(await send(batch)));
+      } catch {
+        // falhou o lote (ex.: um ficheiro demasiado grande): tenta um a um para isolar o problema
+        for (const it of batch) {
+          try { results.push(...(await send([it]))); } catch (e) { results.push({ fileName: it.file.name, rel: it.rel, status: 'error', error: e.message }); }
+        }
+      }
+      done += batch.length;
+      tick();
+    }
+    importing = false;
+    invalidate();
+    const by = (s) => results.filter((r) => r.status === s);
+    const imp = by('imported'), dup = by('duplicate'), err = by('error');
+    const left = items.length - done;
+    panel.innerHTML = `
+      <div class="notice ${err.length ? 'warn' : 'ok'}" style="margin-top:16px"><b>${cancelled ? 'Importação interrompida.' : 'Importação concluída.'}</b><br>
+        ${plural(imp.length, 'documento importado', 'documentos importados')}${dup.length ? ` · ${plural(dup.length, 'duplicado ignorado', 'duplicados ignorados')}` : ''}${err.length ? ` · ${plural(err.length, 'ficheiro com problemas', 'ficheiros com problemas')}` : ''}${left ? ` · ${plural(left, 'ainda por importar', 'ainda por importar')}` : ''}.</div>
+      ${imp.some((r) => r.noText) ? `<div class="notice warn">${plural(imp.filter((r) => r.noText).length, 'documento não tem', 'documentos não têm')} texto pesquisável (provavelmente digitalizados).</div>` : ''}
+      ${dup.length || err.length ? `<details style="margin-bottom:14px"><summary>Ver pormenores</summary><ul>${dup.map((r) => `<li>${esc(r.rel)} — já existe: <a href="#/doc/${r.duplicateOf.id}">${esc(r.duplicateOf.title)}</a></li>`).join('')}${err.map((r) => `<li>${esc(r.rel)} — ${esc(r.error)}</li>`).join('')}</ul></details>` : ''}
+      <div class="actions">${imp.length && opts.tag ? `<a class="btn primary lg" href="#/library?${qs({ tagIs: opts.tag })}">Rever os ${imp.length} documentos importados</a>` : ''}<a class="btn lg" href="#/library?sort=added&order=desc">Ver na biblioteca</a></div>`;
+    if (imp.length) toast(`${plural(imp.length, 'documento importado', 'documentos importados')}.`);
+  }
 
   const cards = new Map();
   async function handleFiles(files) {

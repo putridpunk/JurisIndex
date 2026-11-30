@@ -210,3 +210,25 @@ test('favoritos, acessos recentes, relacionados, histórico, termos, lote e expo
   assert.equal((await send('POST', '/api/bulk', { ids: [c.doc.id], action: 'delete' })).body.updated, 1);
   assert.equal((await j(`/api/documents/${c.doc.id}`)).status, 404);
 });
+
+test('importação de pasta: guarda de imediato, ignora duplicados, usa pasta como categoria e etiqueta', async () => {
+  const fd = new FormData();
+  const add = (name, buf, rel) => { fd.append('files', new Blob([buf]), name); fd.append('paths', rel); };
+  add('novo-a.txt', 'Contrato de arrendamento urbano\nAutor: Rui Lopes\nPalavras-chave: arrendamento; renda\n2018', 'Arrendamento/Civil/novo-a.txt');
+  add('novo-a-copia.txt', 'Contrato de arrendamento urbano\nAutor: Rui Lopes\nPalavras-chave: arrendamento; renda\n2018', 'Arrendamento/Civil/novo-a-copia.txt');
+  add('falso.pdf', 'não é pdf', 'Arrendamento/falso.pdf');
+  add('b.txt', 'Texto sem metadados relevantes sobre fiscalidade internacional e preços de transferência.', 'b.txt');
+  fd.append('folderCategory', '1');
+  fd.append('tag', 'Por rever');
+  const r = (await j('/api/import', { method: 'POST', body: fd })).body;
+  assert.deepEqual(r.map((x) => x.status), ['imported', 'duplicate', 'error', 'imported']);
+  assert.ok(r[2].error);
+  const docA = (await j(`/api/documents/${r[0].id}`)).body;
+  assert.equal(docA.category, 'Civil');
+  assert.deepEqual(docA.tags, ['Por rever']);
+  assert.equal(docA.author, 'Rui Lopes');
+  assert.equal((await j(`/api/documents/${r[3].id}`)).body.category, '');
+  assert.equal((await s({ tagIs: 'por rever' })).total, 2);
+  assert.equal((await s({ content: 'arrendamento urbano' })).total, 1);
+  assert.equal((await j('/api/import', { method: 'POST', body: new FormData() })).status, 400);
+});
