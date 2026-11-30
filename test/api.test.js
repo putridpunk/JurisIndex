@@ -1,0 +1,148 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.JURIS_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'juris-'));
+const { app } = await import('../src/server.js');
+let server, base;
+before(
+  () =>
+    new Promise((r) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        base = `http://127.0.0.1:${server.address().port}`;
+        r();
+      });
+    }),
+);
+after(() => server.close());
+
+const j = async (url, opts) => {
+  const r = await fetch(base + url, opts);
+  return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null) };
+};
+const form = (files) => {
+  const f = new FormData();
+  for (const [name, buf] of files) f.append('files', new Blob([buf]), name);
+  return f;
+};
+const sample = (n) => fs.readFileSync(path.join('samples', n));
+const send = (m, url, body) => j(url, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const s = async (qs) => (await j('/api/search?' + new URLSearchParams(qs))).body;
+
+async function ingest(name, override = {}) {
+  const up = await j('/api/uploads', { method: 'POST', body: form([[name, sample(name)]]) });
+  const u = up.body[0];
+  assert.ok(!u.error, u.error);
+  const r = await send('POST', '/api/documents', { uploadId: u.uploadId, ...u.suggestions, ...override });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return { doc: r.body, upload: u };
+}
+
+test('análise sugere metadados de PDF, DOCX, TXT', async () => {
+  const names = ['artigo-responsabilidade-civil.pdf', 'parecer-rgpd-trabalho.docx', 'decreto-lei-exemplo.txt', 'acordao-stj.pdf'];
+  const up = await j('/api/uploads', { method: 'POST', body: form(names.map((n) => [n, sample(n)])) });
+  const [pdf, docx, txt, ac] = up.body;
+  assert.match(pdf.suggestions.title, /Responsabilidade Civil/);
+  assert.equal(pdf.suggestions.author, 'Maria Helena Antunes');
+  assert.equal(pdf.suggestions.nature, 'Artigo científico');
+  assert.ok(pdf.suggestions.keywords.includes('presunção de culpa'));
+  assert.equal(docx.suggestions.nature, 'Parecer');
+  assert.equal(docx.suggestions.author, 'Ricardo Matos');
+  assert.equal(docx.suggestions.date, '2022-05-05');
+  assert.equal(txt.suggestions.nature, 'Legislação');
+  assert.equal(ac.suggestions.nature, 'Jurisprudência');
+  assert.equal(ac.suggestions.date, '2021-03-14');
+  for (const u of up.body) await j('/api/uploads/' + u.uploadId, { method: 'DELETE' });
+});
+
+test('rejeita formatos inválidos e ficheiros falsificados', async () => {
+  const up = await j('/api/uploads', {
+    method: 'POST',
+    body: form([
+      ['malware.exe', Buffer.from('MZ....')],
+      ['falso.pdf', Buffer.from('isto não é um pdf')],
+      ['vazio.txt', Buffer.alloc(0)],
+      ['binario.txt', Buffer.from([1, 2, 0, 3])],
+    ]),
+  });
+  assert.equal(up.body.length, 4);
+  for (const r of up.body) assert.ok(r.error, r.fileName);
+});
+
+test('ciclo completo: pesquisa, filtros, edição, substituição, eliminação', async () => {
+  const a = await ingest('artigo-responsabilidade-civil.pdf', { tags: 'civil, ia', category: 'Direito Civil' });
+  const b = await ingest('parecer-rgpd-trabalho.docx', { category: 'Direito do Trabalho' });
+  const c = await ingest('decreto-lei-exemplo.txt');
+  const d = await ingest('acordao-stj.pdf');
+
+  // conteúdo integral, sem acentos / caixa diferente
+  let r = await s({ content: 'CLAUSULA PENAL' });
+  assert.deepEqual(r.results.map((x) => x.id), [d.doc.id]);
+  assert.match(r.results[0].snippet, /<mark>/);
+  r = await s({ q: 'videovigilancia' });
+  assert.deepEqual(r.results.map((x) => x.id), [b.doc.id]);
+  r = await s({ q: 'responsabilidade' });
+  assert.equal(r.results[0].id, a.doc.id);
+  // campo autor + combinação
+  assert.equal((await s({ author: 'antunes', nature: 'artigo' })).total, 1);
+  assert.equal((await s({ author: 'antunes', nature: 'parecer' })).total, 0);
+  // filtros
+  assert.equal((await s({ natureIs: 'Parecer' })).total, 1);
+  assert.deepEqual((await s({ tagIs: 'IA' })).results.map((x) => x.id), [a.doc.id]);
+  assert.equal((await s({ category: 'direito do trabalho' })).total, 1);
+  assert.equal((await s({ keywordIs: 'RGPD' })).total, 1);
+  assert.deepEqual((await s({ from: '2022', to: '2022' })).results.map((x) => x.id), [b.doc.id]);
+  // sintaxe FTS maliciosa não rebenta
+  assert.ok(Array.isArray((await s({ q: '"unbalanced AND ( OR *' })).results));
+  // ordenação
+  const titles = (await s({ sort: 'title', order: 'asc' })).results.map((x) => x.title.toLowerCase());
+  assert.deepEqual(titles, [...titles].sort());
+
+  // editar metadados reflete-se na pesquisa e mantém o conteúdo indexado
+  const u = await send('PUT', `/api/documents/${c.doc.id}`, { ...c.doc, title: 'Código Civil Português', keywords: ['codificação', 'obrigações'] });
+  assert.equal(u.body.title, 'Código Civil Português');
+  assert.equal((await s({ title: 'codigo civil' })).total, 1);
+  assert.equal((await s({ keywords: 'CODIFICACAO' })).total, 1);
+  assert.equal((await s({ content: 'obrigações e contratos' })).total, 1);
+
+  // validação
+  assert.equal((await send('PUT', `/api/documents/${c.doc.id}`, { ...c.doc, title: '' })).status, 400);
+  assert.equal((await send('PUT', `/api/documents/${c.doc.id}`, { ...c.doc, date: '31/12/2020' })).status, 400);
+
+  // ficheiro original e pré-visualização
+  let f = await fetch(`${base}/api/documents/${a.doc.id}/file`);
+  assert.equal(f.headers.get('content-type'), 'application/pdf');
+  assert.equal((await f.arrayBuffer()).byteLength, sample('artigo-responsabilidade-civil.pdf').length);
+  f = await fetch(`${base}/api/documents/${b.doc.id}/preview`);
+  assert.match(await f.text(), /videovigilância/);
+  assert.match(f.headers.get('content-security-policy'), /sandbox/);
+
+  // substituir ficheiro: conteúdo antigo deixa de ser pesquisável
+  const fd = new FormData();
+  fd.append('file', new Blob([sample('decreto-lei-exemplo.txt')]), 'novo.txt');
+  const rep = await j(`/api/documents/${d.doc.id}/file`, { method: 'POST', body: fd });
+  assert.equal(rep.status, 200, JSON.stringify(rep.body));
+  assert.equal((await s({ content: 'clausula penal' })).total, 0);
+  assert.equal((await j(`/api/documents/${d.doc.id}`)).body.ext, 'txt');
+
+  // duplicado detetado
+  const dup = await j('/api/uploads', { method: 'POST', body: form([['x.txt', sample('decreto-lei-exemplo.txt')]]) });
+  assert.ok(dup.body[0].duplicate);
+  await j('/api/uploads/' + dup.body[0].uploadId, { method: 'DELETE' });
+
+  // stats / facets
+  const st = (await j('/api/stats')).body;
+  assert.equal(st.total, 4);
+  assert.ok(st.byNature.length >= 3);
+  assert.ok((await j('/api/facets')).body.authors.some((x) => x.value === 'Maria Helena Antunes'));
+
+  // eliminar remove ficheiro e índice
+  const dir = path.join(process.env.JURIS_DATA, 'files');
+  const n = fs.readdirSync(dir).length;
+  assert.equal((await j(`/api/documents/${b.doc.id}`, { method: 'DELETE' })).status, 204);
+  assert.equal(fs.readdirSync(dir).length, n - 1);
+  assert.equal((await s({ q: 'videovigilancia' })).total, 0);
+  assert.equal((await j(`/api/documents/${b.doc.id}`)).status, 404);
+});
