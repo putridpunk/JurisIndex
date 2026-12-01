@@ -64,12 +64,14 @@
         <input id="topQ" type="search" placeholder="Pesquisar por título, autor, palavra-chave ou conteúdo">
         <button class="btn primary">Pesquisar</button>
       </form>
+      <button class="btn" id="palBtn" type="button" aria-keyshortcuts="Control+K">Ir para… <kbd>Ctrl K</kbd></button>
       <button class="btn" id="a11yTop" type="button">Acessibilidade</button>
       <a class="btn accent" href="#/upload">Adicionar documento</a>
     </header>
     <main id="view" tabindex="-1"></main>
   </div>
 
+  <div id="progress" aria-hidden="true"></div>
   <div id="toasts" role="status" aria-live="polite"></div>
   <dialog id="dlg"></dialog>
   <script type="module" src="app.js"></script>

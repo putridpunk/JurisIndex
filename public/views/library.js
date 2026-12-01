@@ -153,7 +153,12 @@ export default async function library({ params, live }) {
     try {
       const res = await api('/bulk', jsonOpts('POST', body));
       invalidate();
-      toast(action === 'delete' ? `${plural(res.updated, 'documento enviado', 'documentos enviados')} para a lixeira.` : `Alteração aplicada a ${plural(res.updated, 'documento', 'documentos')}.`);
+      if (action === 'delete') {
+        toast(`${plural(res.updated, 'documento enviado', 'documentos enviados')} para a lixeira.`, false, { action: { label: 'Desfazer', run: async () => {
+          await api('/trash/restore', jsonOpts('POST', { ids }));
+          invalidate(); toast('Restaurado: está outra vez na biblioteca.'); refresh();
+        } } });
+      } else toast(`Alteração aplicada a ${plural(res.updated, 'documento', 'documentos')}.`);
       refresh();
     } catch (e) { toast(e.message, true); }
   }

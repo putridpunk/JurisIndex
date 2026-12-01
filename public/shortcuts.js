@@ -10,7 +10,7 @@ const GO = { p: ['/', 'o painel inicial'], b: ['/library', 'a biblioteca'], c: [
 
 /** Lista mostrada na folha de ajuda e na página de ajuda. */
 export const SHORTCUTS = [
-  ['/', 'Ir para a caixa de pesquisa'], ['n', 'Adicionar um documento'], ['?', 'Mostrar esta folha de atalhos'], ['f', 'Ligar ou desligar a leitura focada (na ficha de um documento)'],
+  ['Ctrl + K', 'Abrir «Ir para…»: saltar para qualquer página, ação ou documento'], ['/', 'Ir para a caixa de pesquisa'], ['n', 'Adicionar um documento'], ['?', 'Mostrar esta folha de atalhos'], ['f', 'Ligar ou desligar a leitura focada (na ficha de um documento)'],
   ...Object.entries(GO).map(([k, [, label]]) => [`g e depois ${k}`, `Ir para ${label}`]),
   ['Ctrl + Alt + Mais ou Menos', 'Aumentar ou diminuir o texto'], ['Ctrl + Enter', 'Guardar e passar ao seguinte (na revisão de documentos)'], ['Esc', 'Fechar uma janela, o tutorial ou a leitura focada'],
 ];

@@ -115,7 +115,14 @@ export default async function docView({ params, args, live }) {
     };
     if ($('#bDel')) $('#bDel').onclick = async () => {
       if (!(await confirmDlg('Enviar para a lixeira?', `“${d.title}” fica na lixeira durante 30 dias e pode ser restaurado nesse prazo.`, 'Enviar para a lixeira'))) return;
-      try { await api('/documents/' + id, { method: 'DELETE' }); invalidate(); toast('Documento enviado para a lixeira.'); go('/library'); } catch (e) { toast(e.message, true); }
+      try {
+        await api('/documents/' + id, { method: 'DELETE' }); invalidate();
+        go('/library');
+        toast('Documento enviado para a lixeira.', false, { action: { label: 'Desfazer', run: async () => {
+          await api('/trash/restore', jsonOpts('POST', { ids: [+id] }));
+          invalidate(); toast('Restaurado.'); go('/doc/' + id);
+        } } });
+      } catch (e) { toast(e.message, true); }
     };
     $('#bRep').onclick = () => $('#repPick').click();
     $('#repPick').onchange = async (e) => {

@@ -29,12 +29,23 @@ export async function api(url, opts = {}) {
 export const jsonOpts = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
 
 /* ---------- interface ---------- */
-export function toast(msg, err = false) {
+/** Aviso temporário. `opts.action = { label, run }` junta um botão (por exemplo, «Desfazer»); fica mais tempo no ecrã. */
+export function toast(msg, err = false, opts = {}) {
   const t = document.createElement('div');
   t.className = 'toast' + (err ? ' err' : '');
-  t.textContent = msg;
+  const span = document.createElement('span');
+  span.textContent = msg;
+  t.append(span);
+  const close = () => { t.classList.add('out'); setTimeout(() => t.remove(), 220); };
+  if (opts.action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-btn'; b.textContent = opts.action.label;
+    b.onclick = async () => { b.disabled = true; try { await opts.action.run(); } finally { close(); } };
+    t.append(b);
+  }
   $('#toasts').append(t);
-  setTimeout(() => t.remove(), err ? 8000 : 4500);
+  setTimeout(close, opts.action ? 10000 : err ? 8000 : 4500);
+  return t;
 }
 
 /** Diálogo modal reutilizável. `fields` é HTML opcional; devolve os valores (objeto) ou null se cancelado. */
@@ -68,6 +79,11 @@ export const fmtTs = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-PT', {
 export const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 export const extBadge = (e) => `<span class="extbadge ${esc(e)}">${esc(e.toUpperCase())}</span>`;
 export const short = (s, n) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s);
+/** Esqueleto de uma página a carregar: dá a forma do que vai aparecer (leitores de ecrã ouvem «A carregar…»). */
+export const skeletonHtml = () => `<div class="skeleton" role="status"><span class="sr">A carregar…</span>
+  <div class="sk sk-h" aria-hidden="true"></div><div class="sk sk-p" aria-hidden="true"></div>
+  <div class="sk-grid" aria-hidden="true"><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div></div>
+  <div aria-hidden="true" style="display:grid;gap:10px"><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line"></div></div></div>`;
 export const loading = (t = 'A carregar…') => (view.innerHTML = `<div class="loading"><span class="spin"></span>${t}</div>`);
 export const kwChips = (list, key = 'keywordIs') => list.map((k) => `<a class="chip" href="#/library?${qs({ [key]: k })}">${esc(k)}</a>`).join('');
 export const favMark = (d) => (d.favorite ? '<span class="fav" title="Favorito">★ Favorito</span>' : '');

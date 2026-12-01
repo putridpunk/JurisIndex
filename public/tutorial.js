@@ -13,7 +13,8 @@ const STEPS = [
       <p>Mais abaixo vê os documentos adicionados e abertos recentemente, os seus favoritos e as suas coleções.</p>` },
   { route: '#/', target: '.sidebar nav', title: 'O menu à esquerda',
     text: `<p>O <b>menu à esquerda</b> leva-o a todas as áreas da aplicação e está sempre visível, por isso nunca se perde.</p>
-      <p>A caixa de pesquisa no topo da página também está sempre à mão, em qualquer ecrã.</p>` },
+      <p>A caixa de pesquisa no topo da página também está sempre à mão, em qualquer ecrã.</p>
+      <p>Para ir depressa a qualquer página, ação ou documento, carregue em <kbd>Ctrl</kbd> + <kbd>K</kbd> (ou em «Ir para…», no topo) e escreva algumas letras.</p>` },
   { route: '#/upload', target: '#drop', title: 'Adicionar documentos',
     text: `<p>Para guardar um documento, <b>arraste o ficheiro para esta zona</b> ou carregue em «Escolher ficheiros no computador».</p>
       <p>Aceita PDF, Word, texto, e-mails, imagens digitalizadas e outros. Pode escolher <b>vários de uma só vez</b>, importar uma <b>pasta inteira</b> ou guardar uma <b>página da internet</b>.</p>` },

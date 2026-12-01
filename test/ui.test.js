@@ -51,6 +51,7 @@ after(async () => {
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
 });
 
+const settled = (page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 8000 }); // sem animações a meio (o contraste mede-se no estado final)
 const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
 
 for (const route of ROUTES) {
@@ -62,6 +63,7 @@ for (const route of ROUTES) {
     await page.goto(`${base}/#${route}`);
     await page.waitForSelector('#view h1, #view h2, #view .card', { timeout: 15000 });
     await page.waitForTimeout(700);
+    await settled(page);
     assert.deepEqual(errors, [], 'erros na consola');
     await page.addScriptTag({ content: axeSource });
     const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
@@ -130,6 +132,7 @@ test('interface: mapa de citações desenha os documentos ligados e abre o docum
   assert.ok((await page.$$('#mapSvg .m-node')).length >= 2);
   assert.ok((await page.$$('#mapSvg .m-edge')).length >= 1, 'há pelo menos uma seta');
   assert.match(await page.textContent('.related'), /Cita:|Citado por:/, 'a lista em texto também mostra as ligações');
+  await settled(page);
   await page.addScriptTag({ content: axeSource });
   const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
   assert.deepEqual(res.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), [], 'acessibilidade do mapa com dados');
@@ -282,5 +285,77 @@ test('interface: sugerir a ficha de decisão não substitui o que já está escr
   await page.goto(`${base}/#/prazos`);
   await page.waitForSelector('.item.dl');
   assert.equal(await page.locator('.item.dl', { hasText: 'voltar a ver' }).count(), 1);
+  await page.close();
+});
+
+test('interface: «Ir para…» (Ctrl+K) encontra páginas e documentos e abre-os com o teclado', { skip, timeout: 60000 }, async () => {
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('Parecer sobre a responsabilidade dos administradores de sociedades comerciais.', 'utf8')]), 'pal.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const doc = await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Parecer dos administradores' }) })).json();
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#view h1');
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.palette[open]');
+  assert.equal(await page.getAttribute('#palIn', 'role'), 'combobox');
+  await page.keyboard.type('praz');
+  await page.waitForFunction(() => document.querySelector('#palList [aria-selected="true"]')?.textContent.includes('Prazos'));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash === '#/prazos');
+  // documentos: escreve parte do título, desce até ao documento e abre
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('administradores');
+  await page.waitForSelector('#palList li[role=option] >> text=Parecer dos administradores');
+  const total = await page.locator('#palList li[role=option]').count();
+  for (let i = 0; i < total - 1; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((id) => location.hash.startsWith('#/doc/' + id), doc.id);
+  // Esc fecha; não abre por cima de outra janela
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.palette[open]');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.palette[open]'));
+  await page.close();
+});
+
+test('interface: enviar para a lixeira mostra «Desfazer» e o documento volta', { skip, timeout: 60000 }, async () => {
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('Documento que vai e volta da lixeira, com texto suficiente para a ficha.', 'utf8')]), 'undo.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const doc = await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Vai e volta' }) })).json();
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${doc.id}`);
+  await page.waitForSelector('#bDel');
+  await page.click('#bDel');
+  await page.click('dialog[open] button.solid');
+  await page.waitForSelector('.toast .toast-btn');
+  assert.ok((await (await fetch(base + `/api/documents/${doc.id}`)).json()).deletedAt, 'está na lixeira');
+  await page.click('.toast .toast-btn');
+  await page.waitForFunction((id) => location.hash === '#/doc/' + id, doc.id);
+  assert.equal((await (await fetch(base + `/api/documents/${doc.id}`)).json()).deletedAt, '', 'voltou');
+  await page.close();
+});
+
+test('interface: movimento: a página anima ao entrar, mostra progresso e esqueleto se demorar, e respeita «Reduzir animações»', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#view h1');
+  await page.evaluate(() => { location.hash = '#/colecoes'; });
+  await page.waitForFunction(() => document.querySelector('#view').classList.contains('enter') && /Coleções/.test(document.querySelector('#view h1')?.textContent || ''));
+  const dur = await page.evaluate(() => getComputedStyle(document.querySelector('#view > *')).animationName);
+  assert.equal(dur, 'rise', 'o primeiro bloco sobe ao entrar');
+  // um pedido lento mostra a barra de progresso e o esqueleto
+  await page.route('**/api/stats', async (route) => { await new Promise((r) => setTimeout(r, 900)); await route.continue(); });
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.waitForSelector('#progress.on', { timeout: 3000 });
+  await page.waitForSelector('#view .skeleton', { timeout: 3000 });
+  assert.equal(await page.getAttribute('#view', 'aria-busy'), 'true');
+  await page.waitForFunction(() => !document.querySelector('#view .skeleton') && !document.querySelector('#view').hasAttribute('aria-busy'), null, { timeout: 8000 });
+  await page.unroute('**/api/stats');
+  // «Reduzir animações» desliga tudo
+  await page.evaluate(() => document.documentElement.setAttribute('data-motion', 'reduce'));
+  const reduced = await page.evaluate(() => { const t = document.createElement('div'); t.className = 'toast'; document.querySelector('#toasts').append(t); const d = getComputedStyle(t).animationDuration; t.remove(); return d; });
+  assert.ok(parseFloat(reduced) < 0.01, 'duração ' + reduced);
   await page.close();
 });

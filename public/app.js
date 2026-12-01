@@ -1,7 +1,8 @@
 /* JurisIndex — frontend (módulos ES, sem dependências nem build) */
-import { view, $, $$, esc, hooks, go, remember, api, getSettings, confirmDlg, jsonOpts } from './core.js';
+import { view, $, $$, esc, hooks, go, remember, api, getSettings, confirmDlg, jsonOpts, skeletonHtml } from './core.js';
 import { initA11y, openA11yDialog } from './a11y.js';
 import { initShortcuts, keysOn } from './shortcuts.js';
+import { initPalette } from './palette.js';
 import dashboard from './views/dashboard.js';
 import library from './views/library.js';
 import searchView from './views/search.js';
@@ -55,6 +56,14 @@ const routes = [
 
 let token = 0;
 let lastPath = '';
+let shownPath = '';
+// barra de progresso: só aparece se a página demorar mais de ~150 ms (não pisca em páginas rápidas)
+const bar = $('#progress');
+let barTimer = 0, barDone = 0, skelTimer = 0;
+const progress = {
+  start() { clearTimeout(barDone); clearTimeout(barTimer); barTimer = setTimeout(() => { bar.classList.add('on'); bar.style.width = '72%'; }, 150); },
+  end() { clearTimeout(barTimer); if (!bar.classList.contains('on')) return; bar.style.width = '100%'; barDone = setTimeout(() => { bar.classList.remove('on'); bar.style.width = '0'; }, 300); },
+};
 async function route() {
   const raw = location.hash.slice(1) || '/';
   const [path, query = ''] = raw.split('?');
@@ -62,6 +71,12 @@ async function route() {
   lastPath = path;
   const params = Object.fromEntries(new URLSearchParams(query));
   const my = ++token;
+  const newPage = path !== shownPath;
+  progress.start();
+  clearTimeout(skelTimer);
+  view.setAttribute('aria-busy', 'true');
+  // se os dados demorarem, mostra a «forma» da página em vez de deixar a anterior parada
+  if (newPage) skelTimer = setTimeout(() => { if (my === token) view.innerHTML = skeletonHtml(); }, 220);
   for (const [re, fn, nav] of routes) {
     const m = re.exec(path);
     if (!m) continue;
@@ -78,10 +93,18 @@ async function route() {
     } catch (e) {
       if (my === token) view.innerHTML = `<div class="notice err">${esc(e.message)}</div><a class="btn" href="#/">Voltar ao painel</a>`;
     }
-    if (my === token && !hooks.keepScroll) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
+    if (my === token) {
+      clearTimeout(skelTimer);
+      progress.end();
+      view.removeAttribute('aria-busy');
+      shownPath = path;
+      if (newPage) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); } // anima só ao mudar de página, não ao atualizar
+    }
+    if (my === token && !hooks.keepScroll) { window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); view.focus({ preventScroll: true }); }
     hooks.keepScroll = false;
     return;
   }
+  clearTimeout(skelTimer); progress.end(); view.removeAttribute('aria-busy');
   view.innerHTML = '<div class="empty"><h2>Página não encontrada</h2><a class="btn primary" href="#/">Voltar ao painel</a></div>';
 }
 
@@ -95,6 +118,7 @@ $('#topSearch').addEventListener('submit', (e) => {
   go('/search', { q });
 });
 initShortcuts();
+initPalette();
 document.addEventListener('keydown', (e) => {
   if (e.key === '/' && keysOn() && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $('#topQ').focus(); }
 });
