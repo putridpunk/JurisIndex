@@ -21,6 +21,7 @@ import deadlines from './views/deadlines.js';
 import timeline from './views/timeline.js';
 import compare from './views/compare.js';
 import clauses from './views/clauses.js';
+import citationMap from './views/map.js';
 import { startTutorial } from './tutorial.js';
 
 initA11y();
@@ -45,13 +46,17 @@ const routes = [
   [/^\/cronologia$/, timeline, '/colecoes'],
   [/^\/comparar$/, compare, '/library'],
   [/^\/clausulas$/, clauses, '/clausulas'],
+  [/^\/mapa$/, citationMap, '/mapa'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 
 let token = 0;
+let lastPath = '';
 async function route() {
   const raw = location.hash.slice(1) || '/';
   const [path, query = ''] = raw.split('?');
+  if (path !== lastPath) document.body.classList.remove('focus-read'); // a leitura focada só vale para o documento aberto
+  lastPath = path;
   const params = Object.fromEntries(new URLSearchParams(query));
   const my = ++token;
   for (const [re, fn, nav] of routes) {

@@ -51,7 +51,7 @@ after(async () => {
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
 });
 
-const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
+const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
 
 for (const route of ROUTES) {
   test(`interface: ${route} abre sem erros e sem falhas graves de acessibilidade`, { skip, timeout: 60000 }, async () => {
@@ -110,5 +110,78 @@ test('interface: desenhar à mão livre num PDF guarda o traço, mantém-no ao r
   await page.waitForFunction(() => !document.querySelector('.pdfv-draw polyline'), null, { timeout: 10000 });
   saved = await (await fetch(base + `/api/documents/${doc.id}/drawings`)).json();
   assert.equal(saved.length, 0);
+  await page.close();
+});
+
+const sampleBlob = (n) => new Blob([fs.readFileSync(path.join('samples', n))]);
+async function ingestSample(name) {
+  const f = new FormData();
+  f.append('files', sampleBlob(name), name);
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  return (await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions }) })).json());
+}
+
+test('interface: mapa de citações desenha os documentos ligados e abre o documento ao clicar', { skip, timeout: 90000 }, async () => {
+  const law = await ingestSample('decreto-lei-exemplo.txt');
+  await ingestSample('acordao-stj.pdf');
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/mapa`);
+  await page.waitForSelector('#mapSvg .m-node', { timeout: 15000 });
+  assert.ok((await page.$$('#mapSvg .m-node')).length >= 2);
+  assert.ok((await page.$$('#mapSvg .m-edge')).length >= 1, 'há pelo menos uma seta');
+  assert.match(await page.textContent('.related'), /Cita:|Citado por:/, 'a lista em texto também mostra as ligações');
+  await page.addScriptTag({ content: axeSource });
+  const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
+  assert.deepEqual(res.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), [], 'acessibilidade do mapa com dados');
+  await page.focus(`#mapSvg .m-node[data-id="d${law.id}"]`);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(new RegExp(`#/doc/${law.id}`));
+  await page.close();
+});
+
+test('interface: leitura focada esconde o menu e sai com Esc', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/1`);
+  await page.waitForSelector('#bFocus');
+  assert.ok(await page.isVisible('.sidebar'));
+  await page.click('#bFocus');
+  assert.ok(await page.evaluate(() => document.body.classList.contains('focus-read')));
+  assert.ok(!(await page.isVisible('.sidebar')) && !(await page.isVisible('.topbar')));
+  assert.ok(await page.isVisible('#focusExit'));
+  await page.keyboard.press('Escape');
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains('focus-read'))));
+  assert.ok(await page.isVisible('.sidebar'));
+  // sair do documento também desliga o modo
+  await page.click('#bFocus');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await page.waitForFunction(() => !document.body.classList.contains('focus-read'));
+  await page.close();
+});
+
+test('interface: usar uma cláusula como modelo preenche os campos em direto', { skip, timeout: 60000 }, async () => {
+  await fetch(base + '/api/clauses', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Procuração-tipo', body: 'Eu, [[Nome do outorgante]], constituo mandatário [[Nome do advogado]], em [[hoje]].' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/clausulas`);
+  await page.click('[aria-label="Usar Procuração-tipo como modelo"]');
+  await page.waitForSelector('#tplOut');
+  assert.match(await page.textContent('#tplOut'), /\[Nome do outorgante\]/);
+  await page.fill('[data-key="nome do outorgante"]', 'Ana Costa');
+  assert.match(await page.textContent('#tplOut'), /Eu, Ana Costa, constituo/);
+  assert.match(await page.textContent('#tplMiss'), /Nome do advogado/);
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
+test('interface: importar referências BibTeX mostra a lista e cria as fichas', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/upload`);
+  await page.setInputFiles('#pickRefs', { name: 'refs.bib', mimeType: 'text/plain', buffer: Buffer.from('@article{k1, author = {Santos, Rita}, title = {Contratos de distribuição comercial}, year = {2017}, abstract = {Análise da cessação.}}') });
+  await page.waitForSelector('#refPanel table');
+  assert.match(await page.textContent('#refPanel'), /Contratos de distribuição comercial/);
+  await page.click('#refGo');
+  await page.waitForSelector('#refOut .notice.ok');
+  assert.match(await page.textContent('#refOut'), /1 referência importada/);
+  const r = await (await fetch(base + '/api/search?' + new URLSearchParams({ q: 'distribuição comercial' }))).json();
+  assert.equal(r.results.length, 1);
   await page.close();
 });

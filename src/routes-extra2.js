@@ -10,18 +10,23 @@ import { compareTexts } from './diff.js';
 import { ask, listModels, DEFAULT_URL } from './ai.js';
 import { checkUpdate, downloadInstaller } from './update.js';
 import { annotatePdf } from './annotpdf.js';
+import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
+import { fillTemplate } from '../public/template.js';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkIntegrity, repair, lastIntegrity } from './integrity.js';
 import { scanner, buildPdf, ScanError } from './scan.js';
-import { ptError } from './util.js';
+import { ptError, chunkPlain } from './util.js';
+import express from 'express';
+import { parseReferences, referenceText } from './refs.js';
+import { DATE_RE } from './ingest.js';
 import { readFileSync } from 'node:fs';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0'; } })();
 const flag = (k) => store.getSetting(k) === '1';
 
 export function mountExtra2(app, c) {
-  const { wrap, httpErr, idParam, requireLocal, tryMsg, processUpload, rm } = c;
+  const { wrap, httpErr, idParam, requireLocal, tryMsg, processUpload, rm, cleanMeta } = c;
   const docOr404 = (id) => { const r = store.getRow(id); if (!r) throw httpErr(404, 'Documento não encontrado.'); return r; };
 
   /* ---------- prazos e lembretes ---------- */
@@ -89,6 +94,83 @@ export function mountExtra2(app, c) {
     const name = row.file_name.replace(/\.pdf$/i, '') + ' (com realces).pdf';
     res.set({ 'content-type': 'application/pdf', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }).send(Buffer.from(out.bytes));
   }));
+
+  /* ---------- importar referências (BibTeX e RIS) ---------- */
+  const dupOf = (e) => {
+    const t = store.db.prepare("SELECT id, title FROM documents WHERE deleted_at = '' AND title_sort = ? AND (doc_date = ? OR ? = '' OR doc_date = '')").get(store.normTitle(e.title), e.date, e.date);
+    return t ? { id: t.id, title: t.title } : null;
+  };
+  app.post('/api/references/parse', express.text({ type: () => true, limit: '8mb' }), (req, res) => {
+    const text = typeof req.body === 'string' ? req.body : '';
+    if (!text.trim()) throw httpErr(400, 'O ficheiro está vazio.');
+    const r = parseReferences(text, String(req.get('x-file-name') || ''));
+    if (!r.entries.length) throw httpErr(422, 'Não encontrei referências neste ficheiro. Confirme que é um ficheiro BibTeX (.bib) ou RIS (.ris).');
+    res.json({ format: r.format, skipped: r.skipped, entries: r.entries.slice(0, 2000).map((e) => ({ ...e, duplicate: dupOf(e) })) });
+  });
+  app.post('/api/references/import', wrap(async (req, res) => {
+    const list = Array.isArray(req.body?.entries) ? req.body.entries.slice(0, 200) : [];
+    if (!list.length) throw httpErr(400, 'Nenhuma referência escolhida.');
+    const tag = String(req.body?.tag ?? 'referência').trim().slice(0, 60);
+    const s = (v, n) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n);
+    const out = { imported: 0, duplicates: 0, errors: 0, ids: [] };
+    for (const raw of list) {
+      try {
+        const e = {
+          title: s(raw.title, 500), authors: (Array.isArray(raw.authors) ? raw.authors : []).map((a) => s(a, 200)).filter(Boolean).slice(0, 50), date: s(raw.date, 10), nature: s(raw.nature, 120),
+          source: s(raw.source, 500), volume: s(raw.volume, 50), issue: s(raw.issue, 50), pages: s(raw.pages, 50), keywords: (Array.isArray(raw.keywords) ? raw.keywords : []).map((k) => s(k, 100)).filter(Boolean).slice(0, 60),
+          abstract: s(raw.abstract, 5000), doi: s(raw.doi, 200), isbn: s(raw.isbn, 100), url: s(raw.url, 500), notes: s(raw.notes, 2000),
+        };
+        if (!e.title) throw new Error('sem título');
+        if (!DATE_RE.test(e.date)) e.date = '';
+        if (dupOf(e)) { out.duplicates++; continue; }
+        const meta = cleanMeta({ title: e.title, author: e.authors.join('; '), nature: e.nature, description: e.abstract, date: e.date, source: e.source, keywords: e.keywords, tags: tag ? [tag] : [] });
+        const text = referenceText(e);
+        const sha = crypto.createHash('sha256').update(text).digest('hex');
+        if (store.findByHash(sha)) { out.duplicates++; continue; }
+        const storedName = `${crypto.randomUUID()}.txt`;
+        await fs.writeFile(path.join(FILES_DIR, storedName), text, 'utf8');
+        const fileName = (e.title.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) || 'referencia') + '.txt';
+        try {
+          const id = store.createDocument(meta, { fileName, storedName, ext: 'txt', mime: 'text/plain; charset=utf-8', size: Buffer.byteLength(text), sha256: sha, paged: false, ocrStatus: '' }, chunkPlain(text));
+          out.ids.push(id); out.imported++;
+        } catch (err) { await rm(path.join(FILES_DIR, storedName)); throw err; }
+      } catch { out.errors++; }
+    }
+    const colName = s(req.body?.collection, 120);
+    if (colName && out.ids.length) {
+      const existing = store.listCollections().find((x) => x.name.toLowerCase() === colName.toLowerCase());
+      store.addToCollection(existing ? existing.id : store.createCollection(colName, 'Referências importadas.'), out.ids);
+    }
+    res.json(out);
+  }));
+
+  /* ---------- modelos de peças: preencher os campos de uma cláusula ---------- */
+  app.post('/api/clauses/:id/render', wrap(async (req, res) => {
+    const c = store.listClauses().find((x) => x.id === idParam(req));
+    if (!c) throw httpErr(404, 'Cláusula não encontrada.');
+    const values = {};
+    for (const [k, v] of Object.entries(req.body?.values ?? {}).slice(0, 100)) values[String(k).toLowerCase().replace(/\s+/g, ' ')] = String(v).slice(0, 5000);
+    const out = fillTemplate(c.body, values);
+    if (req.body?.format !== 'docx') return res.json(out);
+    const base = c.title.replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 100);
+    res.set({ 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(base + '.docx')}` })
+      .send(await templateDocx(c.title, out.text));
+  }));
+
+  /* ---------- resumo de um processo (coleção) em PDF ou Word ---------- */
+  app.get('/api/collections/:id/summary', wrap(async (req, res) => {
+    const s = buildSummary(idParam(req), { notes: req.query.notes === '1' });
+    if (!s) throw httpErr(404, 'Coleção não encontrada.');
+    const docx = req.query.format === 'docx';
+    const base = `Resumo - ${s.collection.name}`.replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 100);
+    res.set({
+      'content-type': docx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(base + (docx ? '.docx' : '.pdf'))}`,
+    }).send(docx ? await summaryDocx(s) : await summaryPdf(s));
+  }));
+
+  /* ---------- mapa de citações ---------- */
+  app.get('/api/citation-map', (req, res) => res.json(store.citationMap({ collection: req.query.collection })));
 
   /* ---------- desenhos à mão livre ---------- */
   app.get('/api/documents/:id/drawings', (req, res) => { const id = idParam(req); docOr404(id); res.json(store.listDrawings(id)); });

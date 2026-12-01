@@ -67,6 +67,7 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bRep">Substituir ficheiro</button>
         <button class="btn" id="bExp">Exportar referência</button>
         <button class="btn" id="bShare">Partilhar (pacote)</button>
+        <button class="btn" id="bFocus" aria-pressed="false">Leitura focada</button>
         <button class="btn" id="bCompare">Comparar com outro documento…</button>
         ${d.ext === 'pdf' && (drw.length || ann.some((a) => a.page > 0 && (a.rects?.length || a.note))) ? '<button class="btn" id="bAnnPdf">Descarregar PDF com realces</button>' : ''}
         ${inTrash ? '' : '<button class="btn danger" id="bDel">Enviar para a lixeira</button>'}
@@ -76,6 +77,17 @@ export default async function docView({ params, args, live }) {
     $('#bCite').onclick = () => citeDialog(d);
     $('#bShare').onclick = () => download('/api/share/export?' + qs({ ids: id, name: d.title }));
     if ($('#bAnnPdf')) $('#bAnnPdf').onclick = () => download(`/api/documents/${id}/annotated.pdf`);
+    const setFocus = (on) => {
+      document.body.classList.toggle('focus-read', on);
+      $('#bFocus')?.setAttribute('aria-pressed', String(on));
+      if (on) { toast('Leitura focada. Carregue em Esc para sair.'); $('.viewer')?.scrollIntoView({ block: 'start' }); $('#focusExit')?.focus(); }
+      else $('#bFocus')?.focus();
+    };
+    $('#bFocus').onclick = () => setFocus(true);
+    $('#focusExit').onclick = () => setFocus(false);
+    if (window.__focusEsc) document.removeEventListener('keydown', window.__focusEsc);
+    window.__focusEsc = (e) => { if (e.key === 'Escape' && document.body.classList.contains('focus-read') && !document.querySelector('dialog[open]')) setFocus(false); };
+    document.addEventListener('keydown', window.__focusEsc);
     $('#bCompare').onclick = async () => { const o = await pickDocument('Comparar com…', { exclude: +id, text: `Vai comparar «${d.title}» com outro documento, para ver o que mudou.` }); if (o) go('/comparar', { a: id, b: o.id }); };
     const lis = $('#bListen');
     if (lis) lis.onclick = () => {
@@ -176,7 +188,7 @@ export default async function docView({ params, args, live }) {
   const hasLinks = links.cites.length || links.citedBy.length || links.external.length;
   view.innerHTML = `
     <a class="crumb" href="#/library">← Voltar à biblioteca</a>
-    <div class="page-head"><h1 id="docTitle"></h1></div>
+    <div class="page-head"><h1 id="docTitle"></h1><button class="btn focus-exit" id="focusExit" type="button">Sair da leitura focada (Esc)</button></div>
     <div class="docgrid">
       <div class="viewer" id="viewerHost">${d.ext === 'pdf' ? '<div class="loading"><span class="spin"></span>A abrir o documento…</div>' : `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`}</div>
       <aside class="card" id="meta" aria-label="Ficha do documento"></aside>
@@ -221,7 +233,7 @@ export default async function docView({ params, args, live }) {
       <div class="card"><div class="chips" id="colChips">${d.collections.length ? d.collections.map((c) => `<span class="chip savedchip"><a href="#/library?collection=${c.id}">${esc(c.name)}</a><button type="button" class="chipx" data-rm="${c.id}" aria-label="Retirar da coleção ${esc(c.name)}">Retirar</button></span>`).join('') : '<span class="muted">Este documento não está em nenhuma coleção.</span>'}</div>
         <div class="actions" style="margin-top:12px"><button class="btn" id="addCol">Adicionar a uma coleção</button></div></div></section>
 
-    ${hasLinks ? `<section class="related"><div class="section-title"><h2>Ligações jurídicas</h2></div>
+    ${hasLinks ? `<section class="related"><div class="section-title"><h2>Ligações jurídicas</h2>${links.cites.length || links.citedBy.length ? `<a href="#/mapa?focus=${id}">Ver no mapa de citações</a>` : ''}</div>
       ${links.cites.length ? `<h3 class="subh">Cita (na biblioteca)</h3><div class="list">${links.cites.map((r) => docLine(r)).join('')}</div>` : ''}
       ${links.citedBy.length ? `<h3 class="subh">Citado por</h3><div class="list">${links.citedBy.map((r) => docLine(r)).join('')}</div>` : ''}
       ${links.external.length ? `<h3 class="subh">Outras referências citadas (não estão na biblioteca)</h3><div class="list">${links.external.map((x) => { const l = officialLinks(x)[0]; const c = x.check; const old = c && Date.now() - Date.parse(c.checkedAt) > 180 * 864e5;
@@ -277,7 +289,7 @@ export default async function docView({ params, args, live }) {
     try {
       const h = await api(`/documents/${id}/history`);
       $('#histBody').innerHTML = h.length ? `<table class="docs"><thead><tr><th>Quando</th><th>Campo</th><th>Alteração</th></tr></thead><tbody>${h.map((x) => `<tr><td style="white-space:nowrap">${esc(fmtDateTime(x.at))}</td><td>${esc(x.field)}</td><td>${x.old ? `<s>${esc(x.old)}</s> → ` : ''}${esc(x.new)}</td></tr>`).join('')}</tbody></table>` : 'Sem alterações registadas.';
-    } catch (err) { $('#histBody').textContent = err.message; }
+    } catch (e) { $('#histBody').textContent = e.message; }
   };
 
   // visualizador de PDF próprio (se falhar, usa o do browser)

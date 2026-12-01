@@ -27,6 +27,13 @@ export default async function uploadView() {
       <div class="actions"><button class="btn" id="scanPage">Digitalizar uma página</button><button class="btn primary" id="scanDone" disabled>Criar o PDF</button><button class="btn" id="scanCancel" disabled>Descartar</button></div>
       <p id="scanInfo" class="hint" aria-live="polite"></p><div id="scanThumbs" class="chips"></div>
     </section>
+    <section class="card" style="margin-top:18px" aria-labelledby="refH">
+      <h2 id="refH">Importar referências (BibTeX ou RIS)</h2>
+      <p class="muted" style="margin:6px 0 14px">Para quem já tem uma biblioteca no Zotero, no Mendeley ou no EndNote: exporte-a em BibTeX (.bib) ou RIS (.ris) e escolha o ficheiro aqui. Cada referência passa a ser uma ficha pesquisável, com título, autores, data, fonte, DOI e resumo. <b>Os PDF não vêm</b>: pode juntá-los depois, ou importar a pasta dos PDF à parte.</p>
+      <label class="btn" for="pickRefs">Escolher ficheiro de referências</label>
+      <input id="pickRefs" type="file" class="sr" accept=".bib,.bibtex,.ris,.txt">
+      <div id="refPanel" aria-live="polite"></div>
+    </section>
     <div id="queue"></div>`;
   const drop = $('#drop'), pick = $('#pick');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
@@ -53,6 +60,47 @@ export default async function uploadView() {
     e.target.value = '';
   };
 
+
+
+  /* ----- importar referências (BibTeX / RIS) ----- */
+  $('#pickRefs').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const panel = $('#refPanel');
+    if (file.size > 8 * 1024 * 1024) { panel.innerHTML = '<div class="notice err">O ficheiro é muito grande (mais de 8 MB).</div>'; return; }
+    panel.innerHTML = '<div class="loading"><span class="spin"></span>A ler as referências…</div>';
+    let r;
+    try {
+      r = await api('/references/parse', { method: 'POST', headers: { 'content-type': 'text/plain', 'x-file-name': encodeURIComponent(file.name) }, body: await file.text() });
+    } catch (err) { panel.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; return; }
+    const fresh = r.entries.filter((x) => !x.duplicate).length;
+    panel.innerHTML = `<h3 class="subh">${plural(r.entries.length, 'referência encontrada', 'referências encontradas')} (${r.format === 'ris' ? 'RIS' : 'BibTeX'})</h3>
+      <p class="hint">${fresh} nova(s)${r.entries.length - fresh ? `, ${r.entries.length - fresh} que já parece(m) existir (ficam de fora)` : ''}${r.skipped ? `, ${r.skipped} sem título (ignorada(s))` : ''}. Desmarque as que não quer.</p>
+      <div class="tablewrap" style="max-height:340px;overflow:auto"><table class="docs"><thead><tr><th class="cb"><label class="sr" for="refAll">Selecionar todas</label><input type="checkbox" id="refAll" checked></th><th>Título</th><th>Autores</th><th>Data</th><th>Tipo</th></tr></thead><tbody>
+        ${r.entries.map((x, i) => `<tr><td class="cb"><label class="sr" for="ref${i}">Importar ${esc(x.title)}</label><input type="checkbox" id="ref${i}" data-ref="${i}" ${x.duplicate ? 'disabled' : 'checked'}></td>
+          <td>${esc(x.title)}${x.duplicate ? ` <span class="chip">Já existe: <a href="#/doc/${x.duplicate.id}" target="_blank" rel="noopener">abrir</a></span>` : ''}</td><td>${esc(x.authors.slice(0, 3).join('; '))}${x.authors.length > 3 ? '…' : ''}</td><td>${esc(x.date)}</td><td>${esc(x.nature)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="grid2" style="margin-top:12px"><div class="field"><label for="refTag">Etiqueta a aplicar</label><input id="refTag" value="referência" maxlength="60"></div>
+        <div class="field"><label for="refCol">Juntar numa coleção (opcional)</label><input id="refCol" maxlength="120" placeholder="Nome da coleção"></div></div>
+      <div class="actions"><button class="btn primary" id="refGo">Importar as referências escolhidas</button></div><div id="refOut" aria-live="polite"></div>`;
+    $('#refAll').onchange = (ev) => $$('[data-ref]:not(:disabled)', panel).forEach((c) => (c.checked = ev.target.checked));
+    $('#refGo').onclick = async () => {
+      const chosen = $$('[data-ref]:checked', panel).map((c) => r.entries[+c.dataset.ref]);
+      if (!chosen.length) return toast('Escolha pelo menos uma referência.', true);
+      const go = $('#refGo');
+      go.disabled = true;
+      const total = { imported: 0, duplicates: 0, errors: 0 };
+      try {
+        for (let i = 0; i < chosen.length; i += 100) {
+          $('#refOut').innerHTML = `<span class="spin"></span> A importar… ${Math.min(i + 100, chosen.length)} de ${chosen.length}`;
+          const part = await api('/references/import', jsonOpts('POST', { entries: chosen.slice(i, i + 100), tag: $('#refTag').value, collection: $('#refCol').value }));
+          for (const k of Object.keys(total)) total[k] += part[k];
+        }
+        invalidate();
+        $('#refOut').innerHTML = `<div class="notice ${total.errors ? 'warn' : 'ok'}"><b>${plural(total.imported, 'referência importada', 'referências importadas')}</b>${total.duplicates ? `, ${plural(total.duplicates, 'já existia', 'já existiam')}` : ''}${total.errors ? `, ${plural(total.errors, 'com erro', 'com erros')}` : ''}. <a href="#/library?${qs({ tagIs: $('#refTag').value })}">Ver na biblioteca</a></div>`;
+      } catch (e) { $('#refOut').innerHTML = `<div class="notice err">${esc(e.message)}</div>`; go.disabled = false; }
+    };
+  };
 
   /* ----- digitalização direta ----- */
   let scanSession = '';

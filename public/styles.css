@@ -399,6 +399,26 @@ body.tutorial-on #toasts { bottom: 330px; }
 kbd { font: 600 .9rem var(--sans); padding: 2px 8px; border: 1px solid var(--border-strong); border-bottom-width: 3px; border-radius: 4px; background: var(--surface-hover); }
 @media (max-width: 1050px) { body.tutorial-on #view { padding-bottom: 420px; } #tutorial { max-height: 55vh; } }
 
+/* ---------- leitura focada ---------- */
+.focus-exit { display: none; }
+body.focus-read { grid-template-columns: 1fr; }
+body.focus-read .sidebar, body.focus-read .topbar, body.focus-read .crumb, body.focus-read #meta, body.focus-read .docgrid ~ * { display: none; }
+body.focus-read #view { max-width: 1180px; margin: 0 auto; padding: 12px 20px 20px; }
+body.focus-read .page-head { margin-bottom: 10px; }
+body.focus-read .page-head h1 { font-size: 1.25rem; }
+body.focus-read .focus-exit { display: inline-flex; }
+body.focus-read .docgrid { grid-template-columns: 1fr; }
+body.focus-read .viewer { position: static; height: calc(100vh - 96px); }
+
+/* ---------- mapa de citações ---------- */
+.mapbox { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; }
+.mapbox svg { display: block; width: 100%; min-width: 640px; height: auto; color: var(--ink-3); }
+.m-edge { stroke: currentColor; stroke-width: 1.4; opacity: .7; }
+.m-node { cursor: pointer; outline: none; }
+.m-node:focus-visible circle, .m-node:focus-visible rect { stroke: var(--gold); stroke-width: 4; }
+.m-label { font: 12px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.m-node.dim, .m-edge.dim { opacity: .18; }
+
 /* ---------- visualizador de PDF próprio ---------- */
 .viewer.pdfv { display: flex; flex-direction: column; background: var(--surface-head-2); }
 .pdfv-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
@@ -459,6 +479,7 @@ html[data-theme='contrast'] .chip.tag[class*=c-] { background: #000; color: #7fe
 .diff del { background: var(--err-bg); color: var(--err-fg); text-decoration: line-through; }
 .diff.only-changes .df.same { display: none; }
 .stats-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.tpl-out { white-space: pre-wrap; background: var(--surface-hover); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; max-height: 260px; overflow: auto; font: inherit; margin: 10px 0; }
 .clause-body { margin: 6px 0 0; white-space: pre-wrap; color: var(--ink-2); }
 .item.clause { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .matchitem { width: 100%; text-align: left; cursor: pointer; } .matchitem.picked { outline: 3px solid var(--gold); }

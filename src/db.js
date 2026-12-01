@@ -527,6 +527,7 @@ export function getDocument(id) {
   return d;
 }
 
+export const normTitle = (t) => norm(t);
 export const findByHash = (sha) =>
   db.prepare("SELECT id, title FROM documents WHERE sha256 = ? AND deleted_at = '' LIMIT 1").get(sha) ?? null;
 
@@ -896,6 +897,49 @@ export function links(id) {
        SELECT 1 FROM refs i JOIN documents d ON d.id = i.doc_id AND d.deleted_at = '' WHERE i.kind = 'id' AND i.key = c.key)
      ORDER BY c.rowid LIMIT 25`).all(id).map((x) => ({ ...x, check: getDiplomaCheck(x.key) }));
   return { cites, citedBy, external };
+}
+
+/* ---------- mapa de citações entre documentos ---------- */
+/**
+ * Documentos que citam outros documentos da biblioteca (e diplomas citados por vários), para desenhar um mapa.
+ * Com `collection`, só entram os documentos dessa coleção (mesmo os que não têm ligações).
+ */
+export function citationMap({ collection = 0, limit = 150 } = {}) {
+  collection = Number(collection) || 0;
+  const inCol = (col) => (collection ? `AND ${col} IN (SELECT doc_id FROM collection_docs WHERE collection_id = ${collection})` : '');
+  const live = "AND NOT EXISTS (SELECT 1 FROM documents x WHERE x.id = c.doc_id AND x.deleted_at <> '')";
+  const edges = db.prepare(
+    `SELECT DISTINCT c.doc_id AS src, i.doc_id AS dst FROM refs c JOIN refs i ON i.kind = 'id' AND i.key = c.key AND i.doc_id <> c.doc_id
+     JOIN documents a ON a.id = c.doc_id AND a.deleted_at = '' JOIN documents b ON b.id = i.doc_id AND b.deleted_at = ''
+     WHERE c.kind = 'cite' ${inCol('c.doc_id')} ${inCol('i.doc_id')} LIMIT 20000`).all();
+  const degree = new Map();
+  for (const e of edges) { degree.set(e.src, (degree.get(e.src) || 0) + 1); degree.set(e.dst, (degree.get(e.dst) || 0) + 1); }
+  let ids = [...degree.keys()];
+  if (collection) {
+    const all = db.prepare(`SELECT doc_id FROM collection_docs cd JOIN documents d ON d.id = cd.doc_id AND d.deleted_at = '' WHERE cd.collection_id = ?`).all(collection).map((r) => r.doc_id);
+    ids = [...new Set([...ids, ...all])];
+  }
+  ids.sort((a, b) => (degree.get(b) || 0) - (degree.get(a) || 0) || a - b);
+  const total = ids.length;
+  ids = ids.slice(0, limit);
+  const keep = new Set(ids);
+  const docs = ids.length ? db.prepare(`SELECT id, title, nature, doc_date FROM documents WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
+  const nodes = docs.map((d) => ({ id: `d${d.id}`, type: 'doc', docId: d.id, title: d.title, nature: d.nature, date: d.doc_date }));
+  const out = edges.filter((e) => keep.has(e.src) && keep.has(e.dst)).map((e) => ({ from: `d${e.src}`, to: `d${e.dst}` }));
+  const cites = new Map(), citedBy = new Map();
+  for (const e of out) { cites.set(e.from, (cites.get(e.from) || 0) + 1); citedBy.set(e.to, (citedBy.get(e.to) || 0) + 1); }
+  for (const n of nodes) { n.cites = cites.get(n.id) || 0; n.citedBy = citedBy.get(n.id) || 0; }
+  // diplomas e outras referências citadas por pelo menos dois documentos, que não estão na biblioteca
+  const ext = ids.length ? db.prepare(
+    `SELECT c.key, c.label, c.type, count(DISTINCT c.doc_id) AS n FROM refs c
+     WHERE c.kind = 'cite' AND c.doc_id IN (${ids.map(() => '?').join(',')}) ${live}
+       AND NOT EXISTS (SELECT 1 FROM refs i JOIN documents d ON d.id = i.doc_id AND d.deleted_at = '' WHERE i.kind = 'id' AND i.key = c.key)
+     GROUP BY c.key HAVING n >= 2 ORDER BY n DESC, c.key LIMIT 25`).all(...ids) : [];
+  for (const x of ext) {
+    nodes.push({ id: `x:${x.key}`, type: 'ext', label: x.label, kind: x.type, n: x.n });
+    for (const r of db.prepare(`SELECT doc_id FROM refs WHERE kind = 'cite' AND key = ? AND doc_id IN (${ids.map(() => '?').join(',')})`).all(x.key, ...ids)) out.push({ from: `d${r.doc_id}`, to: `x:${x.key}` });
+  }
+  return { nodes, edges: out, total, shown: ids.length };
 }
 
 /* ---------- desenhos à mão livre sobre as páginas do PDF ---------- */

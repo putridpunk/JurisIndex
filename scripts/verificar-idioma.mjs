@@ -28,7 +28,7 @@ function* walk(p) {
 const SQL = /^\s*(select|update|delete|insert|create|alter|drop|pragma|with|vacuum|analyze)\b/i;
 const STRING = /(['"`])((?:\\.|(?!\1).)*?)\1/g;
 function* humanText(file, src) {
-  const lines = src.split('\n');
+  const lines = src.split(/\r?\n/); // CRLF (Windows) ou LF (Linux): o resultado tem de ser o mesmo
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const parts = [];
