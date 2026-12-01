@@ -181,6 +181,16 @@ export function parseReferences(text, fileName = '') {
   return { format, ...(format === 'ris' ? parseRis(t) : parseBibtex(t)) };
 }
 
+/** O inverso de referenceText: recupera DOI, ISBN/ISSN, endereço, volume, número e páginas de uma ficha importada. */
+export function parseReferenceText(text) {
+  const t = String(text ?? '');
+  if (!t.includes('Ficha de referência importada')) return null;
+  const line = (label) => (new RegExp(`^${label}: (.+)$`, 'm').exec(t) || [])[1]?.trim() || '';
+  const v = /^Volume (.+?), n\.º (.+?), páginas (.+)$/m.exec(t) || [];
+  const clean = (x) => (x && x !== '—' ? x.trim() : '');
+  return { doi: line('DOI'), isbn: line('ISBN/ISSN'), url: line('Endereço'), volume: clean(v[1]), issue: clean(v[2]), pages: clean(v[3]) };
+}
+
 /** Texto da ficha de uma referência (é o que fica guardado e pesquisável, já que não há ficheiro). */
 export function referenceText(e) {
   return [

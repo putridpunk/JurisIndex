@@ -22,6 +22,7 @@ import timeline from './views/timeline.js';
 import compare from './views/compare.js';
 import clauses from './views/clauses.js';
 import citationMap from './views/map.js';
+import decisions from './views/decisions.js';
 import { startTutorial } from './tutorial.js';
 
 initA11y();
@@ -47,6 +48,7 @@ const routes = [
   [/^\/comparar$/, compare, '/library'],
   [/^\/clausulas$/, clauses, '/clausulas'],
   [/^\/mapa$/, citationMap, '/mapa'],
+  [/^\/decisoes$/, decisions, '/decisoes'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 

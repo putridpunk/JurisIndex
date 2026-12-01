@@ -51,7 +51,7 @@ after(async () => {
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
 });
 
-const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
+const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
 
 for (const route of ROUTES) {
   test(`interface: ${route} abre sem erros e sem falhas graves de acessibilidade`, { skip, timeout: 60000 }, async () => {
@@ -183,5 +183,47 @@ test('interface: importar referências BibTeX mostra a lista e cria as fichas', 
   assert.match(await page.textContent('#refOut'), /1 referência importada/);
   const r = await (await fetch(base + '/api/search?' + new URLSearchParams({ q: 'distribuição comercial' }))).json();
   assert.equal(r.results.length, 1);
+  await page.close();
+});
+
+test('interface: preencher a ficha de decisão e compará-la na tabela de decisões', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/1`);
+  await page.waitForSelector('#decForm');
+  await page.evaluate(() => { document.querySelector('#decBox').open = true; });
+  await page.fill('#dc_q', 'Pode a renda ser atualizada?');
+  await page.selectOption('#dc_o', 'Procedente');
+  await page.fill('#dc_g', 'Por força do contrato.');
+  await page.click('#decForm button[type=submit]');
+  await page.waitForFunction(() => /guardada/.test(document.querySelector('#decMsg').textContent));
+  await page.goto(`${base}/#/decisoes`);
+  await page.waitForSelector('.dectable');
+  assert.match(await page.textContent('.dectable'), /Pode a renda ser atualizada\?/);
+  assert.match(await page.textContent('.stats-row'), /Procedente: 1/);
+  await page.fill('#dq', 'inexistente');
+  await page.click('#decFilters button.primary');
+  await page.waitForSelector('.card.empty');
+  await page.close();
+});
+
+test('interface: uma pesquisa guardada mostra os novos e a faixa deixa marcá-los como vistos', { skip, timeout: 60000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const sid = (await (await fetch(base + '/api/saved-searches', { method: 'POST', headers: hdr, body: JSON.stringify({ name: 'Rendas', route: '/library', query: 'q=renda' }) })).json()).id;
+  await new Promise((r) => setTimeout(r, 20));
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('Nova nota sobre a renda mensal do arrendamento, escrita agora mesmo.', 'utf8')]), 'nova-renda.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  await fetch(base + '/api/documents', { method: 'POST', headers: hdr, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Nota nova sobre renda' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('.chip.news');
+  assert.match(await page.textContent('.chip.news'), /1 novo/);
+  await page.click('.chip.news');
+  await page.waitForSelector('#newsBanner');
+  assert.equal((await page.$$('table.docs tbody tr')).length, 1, 'só o documento novo');
+  await page.click('#newsSeen');
+  await page.waitForFunction(() => !document.querySelector('#newsBanner'));
+  const list = await (await fetch(base + '/api/saved-searches')).json();
+  assert.equal(list.find((x) => x.id === sid).news, 0);
   await page.close();
 });

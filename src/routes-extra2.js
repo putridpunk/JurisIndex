@@ -169,6 +169,18 @@ export function mountExtra2(app, c) {
     }).send(docx ? await summaryDocx(s) : await summaryPdf(s));
   }));
 
+  /* ---------- ficha de decisão ---------- */
+  app.get('/api/documents/:id/decision', (req, res) => { const id = idParam(req); docOr404(id); res.json(store.getDecision(id)); });
+  app.put('/api/documents/:id/decision', (req, res) => { const id = idParam(req); docOr404(id); res.json({ saved: !!tryMsg(() => store.setDecision(id, req.body ?? {})) }); });
+  app.get('/api/decisions', (req, res) => res.json(store.listDecisions({ q: String(req.query.q ?? '').slice(0, 200), outcome: String(req.query.outcome ?? ''), tribunal: String(req.query.tribunal ?? ''), collection: req.query.collection })));
+  app.get('/api/decisions.csv', (req, res) => {
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const rows = store.listDecisions({ q: String(req.query.q ?? '').slice(0, 200), outcome: String(req.query.outcome ?? ''), tribunal: String(req.query.tribunal ?? ''), collection: req.query.collection });
+    const head = ['Documento', 'Data', 'Tribunal', 'Relator(a)', 'Questão', 'Decisão', 'Fundamento', 'Normas'];
+    const body = rows.map((r) => [r.title, r.date, r.tribunal, r.relator, r.question, r.outcome, r.grounds, r.norms].map(cell).join(';'));
+    res.set({ 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="decisoes-jurisindex.csv"` }).send('﻿' + [head.map(cell).join(';'), ...body].join(CRLF) + CRLF);
+  });
+
   /* ---------- mapa de citações ---------- */
   app.get('/api/citation-map', (req, res) => res.json(store.citationMap({ collection: req.query.collection })));
 

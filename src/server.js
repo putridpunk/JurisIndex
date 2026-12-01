@@ -15,6 +15,7 @@ import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll, startBa
 import { streamBackup, restoreBackup, startAutoBackup } from './backup.js';
 import { getWatchConfig, setWatchConfig, scanOnce, watchStatus, startWatcher } from './watch.js';
 import { toBibtex, toRis, toCsv } from './export.js';
+import { parseReferenceText } from './refs.js';
 import { lastIntegrity } from './integrity.js';
 import { mountExtra } from './routes-extra.js';
 import { installLogging, log } from './log.js';
@@ -94,7 +95,7 @@ app.get('/api/stats', (req, res) => {
   let inc = null;
   try { inc = JSON.parse(store.getSetting('lastIncrementalBackup') || 'null'); } catch { /* sem registo */ }
   const dates = [st.lastBackup, inc?.ok ? inc.at : ''].filter(Boolean).sort();
-  res.json({ ...st, lastBackup: dates.at(-1) || '', ocrQueue: ocrQueueLength(), integrity: lastIntegrity() });
+  res.json({ ...st, savedSearches: withNews(st.savedSearches), lastBackup: dates.at(-1) || '', ocrQueue: ocrQueueLength(), integrity: lastIntegrity() });
 });
 app.get('/api/facets', (req, res) => res.json({ ...store.facets(), suggestedNatures: NATURES }));
 
@@ -112,6 +113,7 @@ function searchParams(q) {
     description: str('description'), nature: str('nature'), content: str('content'),
     natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
     keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1',
+    addedAfter: /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(str('addedAfter')) ? str('addedAfter') : '',
     tribunalIs: str('tribunalIs'), relatorIs: str('relatorIs'), ano: /^\d{4}$/.test(str('ano')) ? str('ano') : '',
     collection: /^\d+$/.test(str('collection')) ? str('collection') : '', ocr: str('ocr'),
     artigo: str('artigo'), cursor: str('cursor'), cdir: str('cdir') === 'prev' ? 'prev' : 'next', idsOnly: str('idsOnly') === '1', unlimited: str('idsOnly') === '1',
@@ -399,7 +401,19 @@ app.get('/api/history', (req, res) => res.json(store.getHistory()));
 app.post('/api/history', (req, res) => { store.addHistory(req.body.q); res.status(204).end(); });
 app.delete('/api/history', (req, res) => { store.clearHistory(); res.status(204).end(); });
 
-app.get('/api/saved-searches', (req, res) => res.json(store.listSavedSearches()));
+/** Quantos documentos novos (adicionados depois de a pesquisa ser vista pela última vez) cada pesquisa guardada tem. */
+function withNews(list) {
+  return list.map((x) => {
+    let news = 0;
+    try {
+      const p = searchParams(Object.fromEntries(new URLSearchParams(x.query)));
+      news = store.search({ ...p, addedAfter: x.seenAt, page: '1', pageSize: '1', cursor: '', idsOnly: false, unlimited: false }).total;
+    } catch { /* uma pesquisa antiga que já não é válida não deve estragar a lista */ }
+    return { ...x, news };
+  });
+}
+app.get('/api/saved-searches', (req, res) => res.json(withNews(store.listSavedSearches())));
+app.post('/api/saved-searches/:id/seen', (req, res) => { store.markSearchSeen(idParam(req)); res.json({ ok: true }); });
 app.post('/api/saved-searches', (req, res) => {
   const name = String(req.body.name ?? '').trim().slice(0, 120);
   const route = req.body.route === '/library' ? '/library' : '/search';
@@ -475,9 +489,11 @@ app.get('/api/export', (req, res) => {
   const ids = typeof req.query.ids === 'string' && req.query.ids ? idList(req.query.ids.split(',').map(Number)) : null;
   const docs = store.search({ ...params, ids, unlimited: true, sort: params.sort || 'title', order: params.order || 'asc' }).results;
   if (!docs.length) throw httpErr(404, 'Não há documentos para exportar.');
+  // as fichas vindas de ficheiros BibTeX/RIS guardam DOI, volume, páginas… no texto: voltam a sair na exportação
+  const extras = (d) => (d.ext === 'txt' ? parseReferenceText(store.getContent(d.id)) : null) || {};
   const [body, type, ext] =
-    format === 'bibtex' ? [docs.map(toBibtex).join('\n'), 'application/x-bibtex', 'bib']
-    : format === 'ris' ? [docs.map(toRis).join(''), 'application/x-research-info-systems', 'ris']
+    format === 'bibtex' ? [docs.map((d) => toBibtex(d, extras(d))).join('\n'), 'application/x-bibtex', 'bib']
+    : format === 'ris' ? [docs.map((d) => toRis(d, extras(d))).join(''), 'application/x-research-info-systems', 'ris']
     : [toCsv(docs), 'text/csv', 'csv'];
   res.set('Content-Type', `${type}; charset=utf-8`);
   res.set('Content-Disposition', contentDisposition('attachment', `jurisindex-referencias.${ext}`));

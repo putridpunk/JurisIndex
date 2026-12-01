@@ -53,11 +53,12 @@ export function mountExtra(app, c) {
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
     res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '',
-      tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
+      autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
     if ('tutorialDone' in req.body) store.setSetting('tutorialDone', req.body.tutorialDone ? '1' : '0');
     if ('onlineUpdates' in req.body) store.setSetting('onlineUpdates', req.body.onlineUpdates ? '1' : '0');
+    if ('autoIntegrity' in req.body) store.setSetting('autoIntegrityOff', req.body.autoIntegrity ? '0' : '1');
     if ('aiEnabled' in req.body) store.setSetting('aiEnabled', req.body.aiEnabled ? '1' : '0');
     if ('aiModel' in req.body) store.setSetting('aiModel', String(req.body.aiModel).trim().slice(0, 100));
     if ('aiUrl' in req.body) {

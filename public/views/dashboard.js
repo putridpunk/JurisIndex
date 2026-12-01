@@ -1,5 +1,5 @@
 import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember, getSettings } from '../core.js';
-import { docList } from '../components.js';
+import { docList, newsLink } from '../components.js';
 
 const DAY = 864e5;
 
@@ -11,7 +11,9 @@ export default async function dashboard({ live }) {
   if (!live()) return;
   const toReview = (f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
   const backupOld = !s.lastBackup || Date.now() - new Date(s.lastBackup) > 30 * DAY;
+  const integ = s.integrity;
   const notices = [
+    integ?.problems ? `<div class="notice err"><b>A última verificação da biblioteca (${esc(fmtDateTime(integ.at))}) encontrou ${plural(integ.problems, 'problema', 'problemas')}.</b> Pode ser um ficheiro em falta ou um índice desatualizado. <a class="btn sm" href="#/manutencao">Ver e reparar</a></div>` : '',
     due.length ? `<div class="notice ${due.some((x) => x.overdue) ? 'err' : 'warn'}"><b>${plural(due.length, 'prazo a precisar de atenção', 'prazos a precisar de atenção')}:</b> ${due.slice(0, 3).map((x) => `${esc(x.title)} (${x.overdue ? 'terminou a ' : x.today ? 'termina hoje, ' : 'até '}${esc(fmtDate(x.date))})`).join('; ')}${due.length > 3 ? '…' : ''} <a class="btn sm" href="#/prazos">Ver prazos</a></div>` : '',
     upd?.newer ? `<div class="notice info">Está disponível a versão <b>${esc(upd.latest)}</b> do JurisIndex. ${upd.pageUrl ? `<a href="${esc(upd.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a>` : ''}</div>` : '',
     s.total && backupOld ? `<div class="notice warn"><b>${s.lastBackup ? 'A última cópia de segurança tem mais de 30 dias.' : 'Ainda não fez nenhuma cópia de segurança.'}</b> Uma cópia protege a sua biblioteca se o computador avariar. <a class="btn sm" href="#/manutencao">Fazer cópia agora</a></div>` : '',
@@ -39,7 +41,7 @@ export default async function dashboard({ live }) {
       <section><div class="section-title"><h2>Coleções</h2><a href="#/colecoes">Gerir</a></div>
         ${s.collections.length ? `<div class="linkgrid">${s.collections.map((c) => `<a href="#/library?collection=${c.id}"><span>${esc(c.name)}</span><b>${c.n}</b></a>`).join('')}</div>` : '<div class="list"><p class="none">Crie coleções para agrupar documentos por processo ou tema. <a href="#/colecoes">Criar coleção</a></p></div>'}</section>
       <section><div class="section-title"><h2>Pesquisas guardadas</h2></div>
-        ${s.savedSearches.length ? `<div class="linkgrid">${s.savedSearches.map((x) => `<a href="#${x.route}?${esc(x.query)}"><span>${esc(x.name)}</span></a>`).join('')}</div>` : '<div class="list"><p class="none">Depois de uma pesquisa, use “Guardar esta pesquisa” para a repetir com um clique.</p></div>'}</section>
+        ${s.savedSearches.length ? `<div class="linkgrid">${s.savedSearches.map((x) => `<a href="#${x.route}?${esc(x.query)}"><span>${esc(x.name)}</span></a>${newsLink(x)}`).join('')}</div>` : '<div class="list"><p class="none">Depois de uma pesquisa, use “Guardar esta pesquisa” para a repetir com um clique.</p></div>'}</section>
       <section><div class="section-title"><h2>Categorias</h2><a href="#/organizar">Gerir</a></div>
         ${f.categories.length ? `<div class="linkgrid">${f.categories.slice(0, 12).map((c) => `<a href="#/library?${qs({ category: c.value })}"><span>${esc(c.value)}</span><b>${c.n}</b></a>`).join('')}</div>` : '<div class="list"><p class="none">Ainda não definiu categorias. Pode atribuí-las na ficha de cada documento.</p></div>'}</section>
       <section class="wide"><div class="section-title"><h2>Por natureza do documento</h2></div>

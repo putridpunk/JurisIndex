@@ -7,8 +7,8 @@ import { officialLinks } from '../official.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
-  const [d, f, rel, links, ann, arts, sim, settings, dls, drw] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
-    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`), api(`/documents/${id}/drawings`).catch(() => [])]);
+  const [d, f, rel, links, ann, arts, sim, settings, dls, drw, dec] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
+    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`), api(`/documents/${id}/drawings`).catch(() => []), api(`/documents/${id}/decision`).catch(() => null)]);
   const matches = params.q ? await api(`/documents/${id}/matches?${qs({ q: params.q })}`) : [];
   if (!live()) return;
 
@@ -122,7 +122,7 @@ export default async function docView({ params, args, live }) {
         r.warnings.forEach((w) => toast(w, true));
         toast('Ficheiro substituído com sucesso.');
         invalidate(); refresh();
-      } catch (err) { toast(err.message, true); }
+      } catch (e) { toast(e.message, true); }
     };
     drawOcr();
   };
@@ -179,7 +179,7 @@ export default async function docView({ params, args, live }) {
       try {
         Object.assign(d, await api('/documents/' + id, jsonOpts('PUT', form.read())));
         invalidate(); toast('Alterações guardadas.'); $('#docTitle').textContent = d.title; refresh();
-      } catch (err) { toast(err.message, true); }
+      } catch (e) { toast(e.message, true); }
     };
   };
 
@@ -218,6 +218,14 @@ export default async function docView({ params, args, live }) {
     ${arts.length ? `<section class="related"><div class="section-title"><h2>Artigos citados neste documento</h2><a href="#/artigos">Ver todos</a></div>
       <div class="card"><div class="chips">${arts.map((a) => `<a class="chip" href="#/library?artigo=${encodeURIComponent(a.codeKey + '~' + a.art)}" title="Documentos que citam este artigo">${esc(a.codeLabel)}, art. ${esc(a.art.toUpperCase())}.º${a.n > 1 ? ' (×' + a.n + ')' : ''}</a>`).join('')}</div>
       <p class="hint">Reconhecidos automaticamente a partir do texto; confirme sempre no documento.</p></div></section>` : ''}
+
+    <section class="related"><details class="card" id="decBox" ${dec || d.nature === 'Jurisprudência' ? 'open' : ''}><summary><b>Ficha de decisão</b> (questão, decisão e fundamento)</summary>
+      <form id="decForm" style="margin-top:12px">
+        <div class="field"><label for="dc_q">Questão decidida</label><textarea id="dc_q" name="question" rows="2" maxlength="2000">${esc(dec?.question || '')}</textarea></div>
+        <div class="grid2"><div class="field"><label for="dc_o">Decisão</label><select id="dc_o" name="outcome"><option value="">—</option>${['Procedente', 'Parcialmente procedente', 'Improcedente', 'Provido', 'Parcialmente provido', 'Não provido', 'Confirmada', 'Revogada', 'Anulada', 'Outra'].map((o) => `<option ${o === dec?.outcome ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+          <div class="field"><label for="dc_n">Normas aplicadas</label><input id="dc_n" name="norms" maxlength="1000" value="${esc(dec?.norms || '')}" placeholder="Por exemplo: arts. 483.º e 798.º do Código Civil"></div></div>
+        <div class="field"><label for="dc_g">Fundamento</label><textarea id="dc_g" name="grounds" rows="4" maxlength="8000">${esc(dec?.grounds || '')}</textarea></div>
+        <div class="actions"><button class="btn primary" type="submit">Guardar ficha de decisão</button><a class="btn" href="#/decisoes">Comparar decisões</a><span class="hint" id="decMsg" aria-live="polite"></span></div></form></details></section>
 
     <section class="related"><div class="section-title"><h2>Prazos deste documento</h2><a href="#/prazos">Ver todos os prazos</a></div>
       <div class="card">${dls.length ? `<div class="list">${dls.map((x) => `<div class="item rowitem"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div><div class="m">${esc(fmtDate(x.date))} · ${esc(x.kind)}${x.done ? ' · concluído' : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div></div>`).join('')}</div>` : '<span class="muted">Nenhum prazo associado a este documento.</span>'}
@@ -311,6 +319,11 @@ export default async function docView({ params, args, live }) {
     if (!v) return;
     try { await api('/diploma-checks', jsonOpts('PUT', { key: b.dataset.dip, status: v.status, note: v.note })); toast('Vigência registada.'); refresh(); } catch (e) { toast(e.message, true); }
   }));
+  $('#decForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    try { const r = await api(`/documents/${id}/decision`, jsonOpts('PUT', v)); $('#decMsg').textContent = r.saved ? 'Ficha guardada.' : 'Ficha vazia: nada guardado.'; } catch (e) { toast(e.message, true); }
+  };
   $('#addDl').onclick = async () => {
     const v = await deadlineDialog({}, { docId: +id });
     if (!v) return;

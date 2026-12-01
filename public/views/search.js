@@ -1,5 +1,5 @@
 import { tagChip, view, $, esc, qs, plural, api, jsonOpts, dialog, toast, getFacets, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, short } from '../core.js';
-import { pager } from '../components.js';
+import { pager, newsLink, newsBanner, bindNewsBanner } from '../components.js';
 
 const ADV = ['title', 'author', 'keywords', 'description', 'content', 'nature'];
 const ADV_ALL = [...ADV, 'natureIs', 'authorIs', 'keywordIs', 'tagIs', 'category', 'from', 'to'];
@@ -18,7 +18,7 @@ export default async function searchView({ params, live }) {
     <form id="sf">
       <div class="bigsearch"><label class="sr" for="bigq">Termos de pesquisa</label><input name="q" id="bigq" value="${esc(params.q || '')}" placeholder="Pesquisar em todos os campos, notas e no texto dos ficheiros" autofocus autocomplete="off"><button class="btn primary">Pesquisar</button></div>
       ${hist.length ? `<div class="history"><span class="muted">Pesquisas recentes:</span>${hist.map((h) => `<a class="chip" href="#/search?${qs({ q: h })}">${esc(h)}</a>`).join('')}<button type="button" class="btn link" id="clearHist">Limpar histórico</button></div>` : ''}
-      ${searchSaved.length ? `<div class="history"><span class="muted">Pesquisas guardadas:</span>${searchSaved.map((s) => `<span class="chip savedchip"><a href="#/search?${esc(s.query)}">${esc(s.name)}</a><button type="button" class="chipx" data-del="${s.id}" aria-label="Apagar a pesquisa guardada ${esc(s.name)}">Apagar</button></span>`).join('')}</div>` : ''}
+      ${searchSaved.length ? `<div class="history"><span class="muted">Pesquisas guardadas:</span>${searchSaved.map((s) => `<span class="chip savedchip"><a href="#/search?${esc(s.query)}">${esc(s.name)}</a>${newsLink(s)}<button type="button" class="chipx" data-del="${s.id}" aria-label="Apagar a pesquisa guardada ${esc(s.name)}">Apagar</button></span>`).join('')}</div>` : ''}
       <details class="adv" ${advOpen ? 'open' : ''}><summary>Pesquisar por critérios e filtros</summary><div class="advbody">
         ${inp('title', 'Título')}${inp('author', 'Autor')}${inp('keywords', 'Palavras-chave ou etiquetas')}
         ${inp('description', 'Descrição')}${inp('content', 'Texto dentro dos ficheiros')}${inp('nature', 'Natureza (contém)')}
@@ -27,7 +27,8 @@ export default async function searchView({ params, live }) {
         <div class="field"><label for="a_from">Período (ano ou data, ex.: 2019 ou 2019-05-30)</label><div class="grid2"><input id="a_from" name="from" aria-label="De" value="${esc(params.from || '')}" placeholder="De" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"><input name="to" aria-label="Até" value="${esc(params.to || '')}" placeholder="Até" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"></div></div>
       </div><div class="actions" style="padding:0 18px 18px"><button class="btn primary">Pesquisar</button><a class="btn" href="#/search">Limpar critérios</a></div></details>
     </form>
-    <div id="results">${r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>'}</div>`;
+    <div id="results">${newsBanner(params, '/search')}${r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>'}</div>`;
+  bindNewsBanner(params, '/search');
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
     const o = {};

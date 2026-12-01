@@ -61,6 +61,10 @@ export default async function maintenance({ live }) {
         <p class="hint">Os documentos que já tem são ignorados. Os novos ficam juntos numa coleção.</p>
         <button class="btn" id="bPkg">Escolher pacote (.jurisindex)…</button><input type="file" id="pkgPick" class="sr" accept=".jurisindex,.zip" aria-label="Pacote de partilha"></section>
 
+      <section class="card"><h2>Levar a biblioteca para outra ferramenta</h2>
+        <p>Exporta a informação bibliográfica de <b>todos</b> os documentos (título, autores, data, fonte, palavras-chave, resumo e, nas referências importadas, DOI, volume e páginas) para usar no Zotero, no Word ou numa folha de cálculo. Para exportar só alguns, use «Exportar lista» ou «Exportar seleção» na biblioteca, que respeitam os filtros.</p>
+        <div class="actions"><button class="btn" data-exp="bibtex">BibTeX (.bib)</button><button class="btn" data-exp="ris">RIS (.ris)</button><button class="btn" data-exp="csv">Folha de cálculo (.csv)</button></div></section>
+
       <section class="card"><h2>Consulta online (opcional)</h2>
         <p>Se ativar, a aplicação pode completar os dados de um artigo a partir do seu DOI, consultando o serviço público Crossref. Só é enviado o DOI, nunca o conteúdo dos documentos. Está desligada por omissão.</p>
         <label class="check"><input type="checkbox" id="onlineLookup" ${settings.onlineLookup ? 'checked' : ''}> Permitir consultas por DOI</label></section>
@@ -68,6 +72,7 @@ export default async function maintenance({ live }) {
       <section class="card"><h2>Verificar a biblioteca</h2>
         <p>Confirma que a base de dados, os índices de pesquisa e os ficheiros estão íntegros.${lastInt ? ` Última verificação: <b>${esc(fmtDateTime(lastInt.at))}</b> (${lastInt.problems ? plural(lastInt.problems, 'problema', 'problemas') : 'sem problemas'}).` : ' Ainda não foi feita nenhuma verificação.'}</p>
         <div class="actions"><button class="btn primary" id="bInt">Verificar agora</button><button class="btn" id="bIntDeep">Verificação completa (mais lenta)</button></div>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="autoInt" ${settings.autoIntegrity ? 'checked' : ''}> Verificar sozinha uma vez por semana e avisar no painel inicial se houver problemas</label>
         <div id="intOut" aria-live="polite" style="margin-top:12px"></div>
         <h3 class="subh">Poupar espaço</h3>
         <p class="hint">Se o mesmo ficheiro foi guardado mais do que uma vez, mantém-se só uma cópia no disco. Os documentos não mudam.</p>
@@ -155,6 +160,8 @@ export default async function maintenance({ live }) {
       $$('[data-rep]', out).forEach((b) => (b.onclick = () => run(async () => { const x = await api('/integrity/repair', jsonOpts('POST', { action: b.dataset.rep })); toast(`${plural(x.fixed, 'item corrigido', 'itens corrigidos')}.`); })));
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
   };
+  $$('[data-exp]').forEach((b) => (b.onclick = () => download('/api/export?format=' + b.dataset.exp)));
+  $('#autoInt').onchange = (e) => run(() => api('/settings', jsonOpts('PUT', { autoIntegrity: e.target.checked })), e.target.checked ? 'Verificação semanal ativada.' : 'Verificação semanal desativada.');
   $('#bInt').onclick = () => intRun(false);
   $('#bIntDeep').onclick = () => intRun(true);
   $('#bDedupe').onclick = () => run(async () => { const r = await api('/maintenance/dedupe', jsonOpts('POST', {})); toast(r.files ? `Libertados ${fmtSize(r.bytes)} (${plural(r.files, 'ficheiro repetido', 'ficheiros repetidos')}).` : 'Não há ficheiros repetidos.'); });

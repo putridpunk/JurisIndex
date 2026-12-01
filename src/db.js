@@ -241,6 +241,14 @@ CREATE TABLE IF NOT EXISTS drawings (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drawings_doc ON drawings(doc_id, page);
+CREATE TABLE IF NOT EXISTS decisions (
+  doc_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  question TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '',
+  grounds TEXT NOT NULL DEFAULT '',
+  norms TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS diploma_checks (
   key TEXT PRIMARY KEY,
   status TEXT NOT NULL,
@@ -252,6 +260,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS vocab_meta USING fts5vocab(search_meta, 'row'
 `);
 
   const annCols = new Set(db.prepare('PRAGMA table_info(annotations)').all().map((c) => c.name));
+  const ssCols = new Set(db.prepare('PRAGMA table_info(saved_searches)').all().map((c) => c.name));
+  if (!ssCols.has('seen_at')) {
+    db.exec("ALTER TABLE saved_searches ADD COLUMN seen_at TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE saved_searches SET seen_at = created_at WHERE seen_at = ''");
+  }
   if (!annCols.has('rects')) db.exec("ALTER TABLE annotations ADD COLUMN rects TEXT NOT NULL DEFAULT ''");
   if (!annCols.has('color')) db.exec("ALTER TABLE annotations ADD COLUMN color TEXT NOT NULL DEFAULT ''");
 
@@ -603,6 +616,7 @@ export function search(p = {}) {
   if (p.natureIs) { where.push('d.nature = ? COLLATE NOCASE'); args.push(p.natureIs); }
   if (p.category) { where.push('d.category = ? COLLATE NOCASE'); args.push(p.category); }
   if (p.favorite) where.push('d.favorite = 1');
+  if (p.addedAfter) { where.push('d.created_at > ?'); args.push(p.addedAfter); }
   if (p.tribunalIs) { where.push('d.tribunal = ? COLLATE NOCASE'); args.push(p.tribunalIs); }
   if (p.relatorIs) { where.push('d.relator = ? COLLATE NOCASE'); args.push(p.relatorIs); }
   if (/^\d{4}$/.test(p.ano || '')) { where.push("d.doc_date <> '' AND substr(d.doc_date,1,4) = ?"); args.push(p.ano); }
@@ -899,6 +913,37 @@ export function links(id) {
   return { cites, citedBy, external };
 }
 
+/* ---------- ficha de decisão: questão, decisão e fundamento de cada acórdão ---------- */
+export const OUTCOMES = ['Procedente', 'Parcialmente procedente', 'Improcedente', 'Provido', 'Parcialmente provido', 'Não provido', 'Confirmada', 'Revogada', 'Anulada', 'Outra'];
+export const getDecision = (docId) => {
+  const r = db.prepare('SELECT question, outcome, grounds, norms, updated_at FROM decisions WHERE doc_id = ?').get(docId);
+  return r ? { question: r.question, outcome: r.outcome, grounds: r.grounds, norms: r.norms, updatedAt: r.updated_at } : null;
+};
+/** Guarda a ficha. Se todos os campos ficarem vazios, a ficha é apagada. */
+export function setDecision(docId, d) {
+  const s = (v, n) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n);
+  const c = { question: s(d.question, 2000), outcome: s(d.outcome, 60), grounds: s(d.grounds, 8000), norms: s(d.norms, 1000) };
+  if (c.outcome && !OUTCOMES.includes(c.outcome)) throw new Error('Escolha uma decisão da lista.');
+  if (!c.question && !c.outcome && !c.grounds && !c.norms) { db.prepare('DELETE FROM decisions WHERE doc_id = ?').run(docId); return null; }
+  db.prepare(`INSERT INTO decisions (doc_id, question, outcome, grounds, norms, updated_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(doc_id) DO UPDATE SET question=excluded.question, outcome=excluded.outcome, grounds=excluded.grounds, norms=excluded.norms, updated_at=excluded.updated_at`)
+    .run(docId, c.question, c.outcome, c.grounds, c.norms, now());
+  return c;
+}
+/** Todas as fichas, com o documento, para comparar acórdãos numa tabela. Filtros: texto, decisão, tribunal e coleção. */
+export function listDecisions({ q = '', outcome = '', tribunal = '', collection = 0 } = {}) {
+  const where = ["d.deleted_at = ''"], args = [];
+  if (outcome) { where.push('x.outcome = ?'); args.push(outcome); }
+  if (tribunal) { where.push('d.tribunal = ? COLLATE NOCASE'); args.push(tribunal); }
+  if (Number(collection)) { where.push('EXISTS (SELECT 1 FROM collection_docs cd WHERE cd.doc_id = d.id AND cd.collection_id = ?)'); args.push(Number(collection)); }
+  const rows = db.prepare(
+    `SELECT d.id, d.title, d.doc_date, d.tribunal, d.relator, x.question, x.outcome, x.grounds, x.norms FROM decisions x JOIN documents d ON d.id = x.doc_id
+     WHERE ${where.join(' AND ')} ORDER BY d.doc_date DESC, d.title COLLATE NOCASE LIMIT 2000`).all(...args)
+    .map((r) => ({ id: r.id, title: r.title, date: r.doc_date, tribunal: r.tribunal, relator: r.relator, question: r.question, outcome: r.outcome, grounds: r.grounds, norms: r.norms }));
+  const nq = norm(q);
+  return nq ? rows.filter((r) => norm(`${r.title} ${r.question} ${r.outcome} ${r.grounds} ${r.norms}`).includes(nq)) : rows;
+}
+
 /* ---------- mapa de citações entre documentos ---------- */
 /**
  * Documentos que citam outros documentos da biblioteca (e diplomas citados por vários), para desenhar um mapa.
@@ -1016,9 +1061,10 @@ export function addHistory(q) {
 export const getHistory = (n = 10) => db.prepare('SELECT q FROM search_history ORDER BY id DESC LIMIT ?').all(n).map((r) => r.q);
 export const clearHistory = () => db.prepare('DELETE FROM search_history').run();
 
-export const listSavedSearches = () => db.prepare('SELECT id, name, route, query FROM saved_searches ORDER BY name COLLATE NOCASE').all();
+export const listSavedSearches = () => db.prepare('SELECT id, name, route, query, seen_at AS seenAt FROM saved_searches ORDER BY name COLLATE NOCASE').all();
+export const markSearchSeen = (id) => Number(db.prepare('UPDATE saved_searches SET seen_at = ? WHERE id = ?').run(now(), id).changes);
 export const addSavedSearch = (name, route, query) =>
-  Number(db.prepare('INSERT INTO saved_searches (name, route, query, created_at) VALUES (?,?,?,?)').run(name, route, query, now()).lastInsertRowid);
+  Number(db.prepare('INSERT INTO saved_searches (name, route, query, created_at, seen_at) VALUES (?,?,?,?,?)').run(name, route, query, now(), now()).lastInsertRowid);
 export const deleteSavedSearch = (id) => Number(db.prepare('DELETE FROM saved_searches WHERE id = ?').run(id).changes);
 
 /* ---------- coleções ---------- */

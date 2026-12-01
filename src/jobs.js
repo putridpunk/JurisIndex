@@ -101,17 +101,20 @@ export function startBackground() {
       try { store.maintain(); } catch (e) { console.error('Manutenção falhou:', e.message); }
     }
   };
-  setTimeout(weekly, 60_000).unref();
-  setInterval(weekly, 12 * 3600_000).unref();
-  // verificação de integridade rápida uma vez por semana (resultado visível no painel)
+  // verificação da integridade, uma vez por semana (se não estiver desligada): o resultado aparece no painel
   const integrity = async () => {
+    if (store.getSetting('autoIntegrityOff') === '1') return;
+    let last = null;
+    try { last = JSON.parse(store.getSetting('lastIntegrity') || 'null'); } catch { /* sem registo */ }
+    if (last && Date.now() - new Date(last.at) < 7 * 864e5) return;
     try {
-      const last = JSON.parse(store.getSetting('lastIntegrity') || 'null');
-      if (last && Date.now() - new Date(last.at) < 7 * 864e5) return;
-      const { checkIntegrity } = await import('./integrity.js');
-      await checkIntegrity({ deep: false });
-    } catch (e) { console.error('Verificação de integridade falhou:', e.message); }
+      const { checkIntegrity } = await import('./integrity.js'); // importação tardia: evita um ciclo entre módulos
+      const r = await checkIntegrity({ deep: false });
+      console.error(`Verificação semanal da biblioteca: ${r.problems} problema(s).`);
+    } catch (e) { console.error('Verificação da integridade falhou:', e.message); }
   };
   setTimeout(integrity, 120_000).unref();
   setInterval(integrity, 12 * 3600_000).unref();
+  setTimeout(weekly, 60_000).unref();
+  setInterval(weekly, 12 * 3600_000).unref();
 }

@@ -1,5 +1,5 @@
 /* Componentes reutilizáveis entre páginas. */
-import { $, $$, esc, qs, plural, api, jsonOpts, dialog, toast, download, extBadge, favMark, fmtDate, getFacets } from './core.js';
+import { $, $$, esc, qs, plural, api, jsonOpts, dialog, toast, download, extBadge, favMark, fmtDate, getFacets, go } from './core.js';
 import { cite, STYLES } from './cite.js';
 
 /* ---------- lista compacta de documentos ---------- */
@@ -217,4 +217,36 @@ export async function deadlineDialog(d = {}, fixed = {}) {
       <div class="field"><label for="dl_note">Notas (opcional)</label><input id="dl_note" name="note" maxlength="500" value="${esc(d.note || '')}"></div>`,
   });
   return v ? { ...v, docId: fixed.docId ?? d.docId ?? null } : null;
+}
+
+
+/** Ligação «N novos» de uma pesquisa guardada: abre a mesma pesquisa só com o que foi adicionado desde a última vez. */
+export const newsLink = (x) => {
+  if (!x.news) return '';
+  const q = new URLSearchParams(x.query);
+  q.set('addedAfter', x.seenAt);
+  q.set('saved', String(x.id));
+  return `<a class="chip news" href="#${x.route}?${esc(q.toString())}">${x.news} ${x.news === 1 ? 'novo' : 'novos'}</a>`;
+};
+
+/** Faixa por cima dos resultados quando se vê «só o que é novo» numa pesquisa guardada. */
+export function newsBanner(params, route) {
+  if (!params.addedAfter) return '';
+  const rest = { ...params };
+  delete rest.addedAfter; delete rest.saved; delete rest.page; delete rest.cursor; delete rest.cdir;
+  return `<div class="notice info" id="newsBanner"><b>Só os documentos novos</b>, adicionados depois de ${esc(fmtDate(params.addedAfter.slice(0, 10)))}.
+    ${params.saved ? '<button class="btn sm primary" id="newsSeen">Marcar como visto</button>' : ''} <a class="btn sm" href="#${route}?${esc(qs(rest))}">Ver todos os resultados</a></div>`;
+}
+export function bindNewsBanner(params, route) {
+  const b = $('#newsSeen');
+  if (!b) return;
+  b.onclick = async () => {
+    try {
+      await api(`/saved-searches/${params.saved}/seen`, jsonOpts('POST', {}));
+      toast('Pesquisa marcada como vista.');
+      const rest = { ...params };
+      delete rest.addedAfter; delete rest.saved; delete rest.page; delete rest.cursor; delete rest.cdir;
+      go(route, rest);
+    } catch (e) { toast(e.message, true); }
+  };
 }

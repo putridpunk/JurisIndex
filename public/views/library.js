@@ -1,5 +1,5 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, download, tagChip } from '../core.js';
-import { pager, exportDialog, collectionDialog, suggestField, bindSuggest } from '../components.js';
+import { pager, exportDialog, collectionDialog, suggestField, bindSuggest, newsBanner, bindNewsBanner } from '../components.js';
 
 const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', tribunalIs: 'Tribunal', relatorIs: 'Relator(a)', ano: 'Ano', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
 const COLS = [['author', 'Autor'], ['nature', 'Natureza'], ['date', 'Data'], ['tribunal', 'Tribunal'], ['relator', 'Relator(a)'], ['keywords', 'Palavras-chave'], ['tags', 'Etiquetas']];
@@ -58,6 +58,7 @@ export default async function library({ params, live }) {
           <button class="btn" id="saveSearch" ${hasFilters(params) ? '' : 'disabled'} title="Guarda os filtros atuais para os repetir com um clique">Guardar esta pesquisa</button>
         </div>
         ${filterChips.length ? `<div class="active-filters"><span class="muted">Filtros ativos:</span>${filterChips.join('')}<a href="#/library">Limpar tudo</a></div>` : ''}
+        ${newsBanner(params, '/library')}
         <div id="bulk"></div>
         ${r.results.length ? `<div class="tablewrap"><table class="docs"><thead><tr>
           <th class="cb"><label class="sr" for="selAll">Selecionar todos desta página</label><input type="checkbox" id="selAll"></th>
@@ -76,6 +77,7 @@ export default async function library({ params, live }) {
       </section>
     </div>`;
 
+  bindNewsBanner(params, '/library');
   const nav = (patch) => { const p = { ...params, ...patch }; delete p.page; delete p.cursor; delete p.cdir; go('/library', p); };
   $$('.filters select').forEach((s) => (s.onchange = () => nav({ [s.dataset.key]: s.value })));
   const keyOf = { author: 'authorIs', keyword: 'keywordIs', tag: 'tagIs' };
