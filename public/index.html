@@ -15,6 +15,7 @@
         r.style.setProperty('--scale', p.scale || 1);
         ['font', 'theme', 'lh', 'ls', 'ws', 'width', 'tap', 'links', 'focus', 'motion'].forEach(function (k) {
           var v = p[k];
+          if (k === 'theme' && v === 'auto') v = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           var neutral = k === 'width' ? v === 'wide' : (k === 'lh' || k === 'ls' || k === 'ws') ? v === 'normal' : (v === 'default' || v === 'light' || v === 'normal' || v === 'wide');
           if (v && !neutral) r.setAttribute('data-' + k, v);
         });

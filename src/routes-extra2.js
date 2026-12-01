@@ -8,7 +8,10 @@ import { FileError } from './extract.js';
 import { countDeadline } from './prazos.js';
 import { compareTexts } from './diff.js';
 import { ask, listModels, DEFAULT_URL } from './ai.js';
-import { checkUpdate } from './update.js';
+import { checkUpdate, downloadInstaller } from './update.js';
+import { annotatePdf } from './annotpdf.js';
+import { spawn, execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { checkIntegrity, repair, lastIntegrity } from './integrity.js';
 import { scanner, buildPdf, ScanError } from './scan.js';
 import { ptError } from './util.js';
@@ -36,6 +39,59 @@ export function mountExtra2(app, c) {
   app.delete('/api/deadlines/:id', (req, res) => { store.deleteDeadline(idParam(req)); res.status(204).end(); });
   app.post('/api/prazos/calcular', (req, res) =>
     res.json(tryMsg(() => countDeadline(String(req.body.start ?? ''), req.body.days, { business: !!req.body.business, ferias: !!req.body.ferias, rollover: req.body.rollover !== false }))));
+
+  /* ---------- calendário (.ics) e avisos do Windows ---------- */
+  const BS = String.fromCharCode(92), CRLF = String.fromCharCode(13, 10);
+  const icsText = (v) => String(v ?? '').split(BS).join(BS + BS).replaceAll(';', BS + ';').replaceAll(',', BS + ',').replace(/\r?\n/g, BS + 'n');
+  const icsFold = (line) => { const out = []; let l = line; while (l.length > 73) { out.push(l.slice(0, 73)); l = ' ' + l.slice(73); } out.push(l); return out.join(CRLF); };
+  app.get('/api/deadlines.ics', (req, res) => {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//JurisIndex//Prazos//PT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Prazos JurisIndex'];
+    for (const d of store.listDeadlines({ done: false })) {
+      const day = d.date.replace(/-/g, '');
+      const next = new Date(Date.parse(d.date + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+      lines.push('BEGIN:VEVENT', `UID:prazo-${d.id}@jurisindex`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${next}`,
+        icsFold(`SUMMARY:${icsText(`${d.kind}: ${d.title}`)}`), ...(d.note || d.docTitle ? [icsFold(`DESCRIPTION:${icsText([d.docTitle, d.note].filter(Boolean).join(' - '))}`)] : []),
+        'TRANSP:TRANSPARENT');
+      if (d.remindDays > 0) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', icsFold(`DESCRIPTION:${icsText(d.title)}`), `TRIGGER:-P${d.remindDays}D`, 'END:VALARM');
+      lines.push('END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    res.set({ 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'attachment; filename="prazos-jurisindex.ics"' }).send(lines.join(CRLF) + CRLF);
+  });
+
+  const TASK = 'JurisIndexPrazos';
+  const schtasks = (args) => new Promise((resolve) => execFile('schtasks.exe', args, { windowsHide: true }, (err, stdout) => resolve({ ok: !err, out: String(stdout || '') })));
+  const remindAvailable = () => process.platform === 'win32';
+  app.get('/api/reminders', requireLocal, wrap(async (req, res) => {
+    res.json({ available: remindAvailable(), enabled: remindAvailable() && (await schtasks(['/Query', '/TN', TASK])).ok });
+  }));
+  app.put('/api/reminders', requireLocal, wrap(async (req, res) => {
+    if (!remindAvailable()) throw httpErr(400, 'Os avisos do Windows só existem em Windows.');
+    if (req.body?.enabled) {
+      const script = fileURLToPath(new URL('./remind.js', import.meta.url));
+      const r = await schtasks(['/Create', '/F', '/SC', 'DAILY', '/ST', '09:00', '/TN', TASK, '/TR', `"${process.execPath}" "${script}"`]);
+      if (!r.ok) throw httpErr(500, 'Não foi possível criar o aviso diário do Windows.');
+    } else await schtasks(['/Delete', '/F', '/TN', TASK]);
+    res.json({ enabled: !!req.body?.enabled });
+  }));
+
+  /* ---------- PDF com os realces e comentários ---------- */
+  app.get('/api/documents/:id/annotated.pdf', wrap(async (req, res) => {
+    const id = idParam(req);
+    const row = docOr404(id);
+    if (row.ext !== 'pdf') throw httpErr(400, 'Só se podem exportar realces de documentos PDF.');
+    const anns = store.listAnnotations(id).filter((a) => a.page > 0 && (a.rects.length || a.note));
+    if (!anns.length) throw httpErr(400, 'Este documento ainda não tem realces nem comentários com página.');
+    let out;
+    try { out = await annotatePdf(await fs.readFile(path.join(FILES_DIR, row.stored_name)), anns); } catch (e) { throw httpErr(422, 'Não foi possível criar o PDF com realces. Se o PDF estiver protegido, não é possível.'); }
+    const name = row.file_name.replace(/\.pdf$/i, '') + ' (com realces).pdf';
+    res.set({ 'content-type': 'application/pdf', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }).send(Buffer.from(out.bytes));
+  }));
+
+  /* ---------- vigência dos diplomas (registo manual) ---------- */
+  app.put('/api/diploma-checks', (req, res) => { tryMsg(() => store.setDiplomaCheck(req.body?.key, req.body?.status, req.body?.note)); res.json({ ok: true }); });
+  app.delete('/api/diploma-checks', (req, res) => { store.deleteDiplomaCheck(req.query.key); res.status(204).end(); });
 
   /* ---------- banco de cláusulas ---------- */
   app.get('/api/clauses', (req, res) => res.json(store.listClauses(String(req.query.q ?? '').slice(0, 200))));
@@ -80,6 +136,22 @@ export function mountExtra2(app, c) {
   app.get('/api/update/check', wrap(async (req, res) => {
     if (!flag('onlineUpdates')) throw httpErr(403, 'A verificação de novas versões está desativada. Pode ativá-la em Manutenção.');
     try { res.json(await checkUpdate(VERSION)); } catch (e) { throw httpErr(502, ptError(e, 'Não foi possível verificar novas versões.')); }
+  }));
+
+  /** Descarrega a versão nova (confere a soma de verificação), fecha a aplicação e abre o instalador. */
+  app.post('/api/update/install', requireLocal, wrap(async (req, res) => {
+    if (!flag('onlineUpdates')) throw httpErr(403, 'A verificação de novas versões está desativada.');
+    if (process.env.JURIS_INSTALLED !== '1' || process.platform !== 'win32') throw httpErr(400, 'A atualização automática só funciona na versão instalada, em Windows.');
+    let info;
+    try { info = await checkUpdate(VERSION); } catch (e) { throw httpErr(502, ptError(e, 'Não foi possível verificar novas versões.')); }
+    if (!info.newer) throw httpErr(400, 'Já está a usar a versão mais recente.');
+    const file = path.join(TMP_DIR, `JurisIndex-Setup-${info.latest.replace(/[^0-9.]/g, '')}.exe`);
+    try { await downloadInstaller({ url: info.installerUrl, sha256: info.installerSha256, dest: file }); } catch (e) { await rm(file); throw httpErr(422, ptError(e, 'Não foi possível descarregar a atualização.')); }
+    res.json({ ok: true, version: info.latest });
+    // espera que este processo termine e só então abre o instalador (que recusa correr com a aplicação aberta)
+    const cmd = `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Process -FilePath '${file.replace(/'/g, "''")}'`;
+    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    setTimeout(() => process.exit(0), 500);
   }));
 
   /* ---------- integridade e poupança de espaço ---------- */

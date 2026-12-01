@@ -33,15 +33,16 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 - **Organização:** categorias, etiquetas, palavras-chave, coleções, favoritos, notas privadas, pesquisas guardadas, **revisão guiada** dos documentos importados, **histórico de alterações** de cada ficha.
 - **Jurídico:** reconhece diplomas, números de processo e ECLI; liga acórdãos e pareceres aos diplomas que citam; **índice de artigos citados** («artigo 483.º do Código Civil»); **documentos com texto semelhante**; excertos guardados com página e citação.
 - **Visualizador de PDF próprio:** páginas carregadas só quando aparecem (PDF grandes ficam fluidos), miniaturas, zoom, pesquisa com o termo realçado e **realces** em várias cores, guardados como excertos com a página.
-- **Prazos e lembretes:** calculadora (dias corridos ou úteis, feriados nacionais, férias judiciais), lembretes no painel inicial e prazos ligados a documentos e coleções.
+- **Prazos e lembretes:** calculadora (dias corridos ou úteis, feriados nacionais, férias judiciais), lembretes no painel inicial, prazos ligados a documentos e coleções, exportação para o calendário (`.ics`) e **aviso diário do Windows** (tarefa agendada, funciona com a aplicação fechada; o desinstalador remove-a).
 - **Cronologia** de uma coleção (processo), **comparação de duas versões** de um documento e **banco de cláusulas e modelos**.
 - **Filtros por tribunal, relator e ano** (reconhecidos no texto dos acórdãos), colunas da tabela à escolha e **etiquetas com cor**.
-- **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado.
+- **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado (o EUR-Lex bloqueia robôs e o Diário da República é uma página dinâmica): em vez disso, **regista a vigência que a pessoa confirmou**, com a data, e avisa quando passam mais de 6 meses.
 - **Assistente de IA local (opcional):** resumos e perguntas sobre um documento através do Ollama, só em endereços do próprio computador; desligado por omissão.
-- **Verificação de novas versões** (opcional, desligada por omissão) e **verificação de integridade** da biblioteca, com reparações seguras.
+- **Realces no PDF:** «Descarregar PDF com realces» cria uma cópia com as zonas realçadas e os comentários (o original não muda). e **verificação de integridade** da biblioteca, com reparações seguras.
+- **Atualização automática** (opcional): descarrega o instalador do GitHub, confere o SHA-256 publicado e só o abre depois de a pessoa confirmar e de a aplicação fechar.
 - **Citações** (NP 405, APA, OSCOLA), **bibliografia** de uma coleção (imprimir, copiar ou Word) e exportação de referências (CSV, BibTeX, RIS).
 - **Partilha** com um colega: pacote `.jurisindex` (documentos, fichas, notas, excertos, texto já lido) importável noutra instalação, sem duplicar.
-- **Acessibilidade:** tamanho do texto até 220 %, tipos de letra (Atkinson Hyperlegible, **OpenDyslexic**, Lexend, serifa), temas (escuro, creme, **alto contraste**), espaçamento de linhas/letras/palavras, largura do texto, botões maiores, ligações sublinhadas, realce de foco, menos animações e **leitura em voz alta**. As preferências aplicam-se também à pré-visualização dos documentos.
+- **Acessibilidade:** tamanho do texto até 220 %, tipos de letra (Atkinson Hyperlegible, **OpenDyslexic**, Lexend, serifa), temas (automático conforme o Windows, claro, escuro, creme, **alto contraste**), espaçamento de linhas/letras/palavras, largura do texto, botões maiores, ligações sublinhadas, realce de foco, menos animações e **leitura em voz alta**. As preferências aplicam-se também à pré-visualização dos documentos.
 - **Segurança dos dados:** lixeira (30 dias), duplicados, **cópia automática incremental** para uma pasta (só copia o novo, guarda 7 versões, verifica), cópia completa em `.zip`, restauro, diagnóstico com registo de erros.
 
 ## Dados e cópias de segurança
@@ -65,6 +66,7 @@ npm run seed        # gera ficheiros de exemplo em ./samples (incluindo um PDF d
 npm test            # testes (API, funcionalidades, unidades, idioma); corre também no GitHub Actions
 npm run idioma      # verifica que o texto visível está em português de Portugal
 node scripts/bench.js 1500 10    # teste de carga: 1500 PDF de 10 páginas
+node scripts/make-scans.js         # gera digitalizações de teste com texto de referência (nítida, inclinada, com ruído, baixa resolução)
 npm run bench:ocr -- pasta       # velocidade e exatidão do OCR com digitalizações reais (um .txt com o texto correto ao lado de cada ficheiro)
 ```
 

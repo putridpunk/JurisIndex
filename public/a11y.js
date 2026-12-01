@@ -8,13 +8,17 @@ const NEUTRAL = new Set(['default', 'light', 'normal', 'wide']);
 
 let prefs = { ...DEFAULTS };
 
+/** O tema «auto» segue a definição de cores do sistema (claro ou escuro). */
+const effTheme = (t) => (t === 'auto' ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t);
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (prefs.theme === 'auto') applyPrefs(prefs); });
+
 export function loadPrefs() {
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* sem preferências guardadas */ }
   if (stored) return { ...DEFAULTS, ...stored };
   // primeira utilização: respeita as preferências do sistema operativo
   const mq = (q) => window.matchMedia?.(q).matches;
-  return { ...DEFAULTS, theme: mq('(prefers-contrast: more)') ? 'contrast' : 'light', motion: mq('(prefers-reduced-motion: reduce)') ? 'reduce' : 'default' };
+  return { ...DEFAULTS, theme: mq('(prefers-contrast: more)') ? 'contrast' : 'auto', motion: mq('(prefers-reduced-motion: reduce)') ? 'reduce' : 'default' };
 }
 
 export function applyPrefs(p = prefs) {
@@ -22,7 +26,7 @@ export function applyPrefs(p = prefs) {
   const root = document.documentElement;
   root.style.setProperty('--scale', String(prefs.scale));
   for (const [k, attr] of Object.entries(ATTRS)) {
-    const v = prefs[k];
+    const v = k === 'theme' ? effTheme(prefs.theme) : prefs[k];
     // "wide" é o valor normal da largura, mas é "wide" no espaçamento (lh/ls/ws), por isso tratamos cada um
     const neutral = k === 'width' ? v === 'wide' : k === 'lh' || k === 'ls' || k === 'ws' ? v === 'normal' : NEUTRAL.has(v);
     neutral ? root.removeAttribute(`data-${attr}`) : root.setAttribute(`data-${attr}`, v);
@@ -39,7 +43,7 @@ export function a11yQuery() {
   const lh = { wide: 1.9, wider: 2.2 }[prefs.lh] || '';
   const ls = { wide: 0.04, wider: 0.08 }[prefs.ls] || '';
   const ws = { wide: 0.16, wider: 0.32 }[prefs.ws] || '';
-  const th = ['dark', 'contrast', 'sepia'].includes(prefs.theme) ? prefs.theme : '';
+  const th = ['dark', 'contrast', 'sepia'].includes(effTheme(prefs.theme)) ? effTheme(prefs.theme) : '';
   return Object.entries({ fs: prefs.scale !== 1 ? prefs.scale : '', ff, lh, ls, ws, th }).filter(([, v]) => v !== '').map(([k, v]) => `${k}=${v}`).join('&');
 }
 
@@ -83,7 +87,7 @@ export async function openA11yDialog() {
       <output id="a_out" for="a_range">${Math.round(p.scale * 100)}%</output><button type="button" class="btn sm" id="a_reset_size">Tamanho normal</button></div>
     <input type="range" id="a_range" min="0.85" max="2.2" step="0.05" value="${p.scale}" aria-label="Tamanho do texto" style="margin-top:10px">
     <h3>Tipo de letra</h3>${radios('font', FONTS)}
-    <h3>Cores</h3>${radios('theme', [['light', 'Claro (predefinido)'], ['sepia', 'Papel creme (menos brilho)'], ['dark', 'Escuro'], ['contrast', 'Alto contraste (preto e amarelo)']])}
+    <h3>Cores</h3>${radios('theme', [['auto', 'Automático (segue o Windows)'], ['light', 'Claro'], ['sepia', 'Papel creme (menos brilho)'], ['dark', 'Escuro'], ['contrast', 'Alto contraste (preto e amarelo)']])}
     <h3>Espaço entre linhas</h3>${radios('lh', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}
     <h3>Espaço entre letras</h3>${radios('ls', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}
     <h3>Espaço entre palavras</h3>${radios('ws', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}

@@ -1,4 +1,4 @@
-import { view, $, $$, esc, plural, api, jsonOpts, confirmDlg, toast, refresh, fmtDate } from '../core.js';
+import { view, $, $$, esc, plural, api, jsonOpts, confirmDlg, toast, refresh, fmtDate, download } from '../core.js';
 import { deadlineDialog } from '../components.js';
 
 const WEEK = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
@@ -7,7 +7,7 @@ const daysTo = (iso) => Math.round((Date.parse(iso + 'T00:00:00') - Date.parse(t
 const when = (iso) => { const n = daysTo(iso); return n < 0 ? `terminou há ${plural(-n, 'dia', 'dias')}` : n === 0 ? 'termina hoje' : n === 1 ? 'termina amanhã' : `faltam ${n} dias`; };
 
 export default async function deadlines({ live }) {
-  const list = await api('/deadlines');
+  const [list, rem] = await Promise.all([api('/deadlines'), api('/reminders').catch(() => ({ available: false }))]);
   if (!live()) return;
   const open = list.filter((x) => !x.done), done = list.filter((x) => x.done);
   const row = (x) => {
@@ -22,7 +22,8 @@ export default async function deadlines({ live }) {
   };
   view.innerHTML = `
     <div class="page-head"><div><h1>Prazos e lembretes</h1><p>Registe prazos processuais, audiências e outras datas. Os que estiverem a chegar aparecem no início da aplicação.</p></div>
-      <div class="actions"><button class="btn accent" id="newDl">Novo prazo</button></div></div>
+      <div class="actions"><button class="btn" id="icsDl">Exportar para o calendário (.ics)</button><button class="btn accent" id="newDl">Novo prazo</button></div></div>
+    ${rem.available ? `<label class="check card" style="display:block"><input type="checkbox" id="winRem" ${rem.enabled ? 'checked' : ''}> <b>Avisar-me no Windows</b> todos os dias às 9h, quando houver prazos a chegar, mesmo com o JurisIndex fechado.</label>` : ''}
     <section class="card"><h2>Calculadora de prazos</h2>
       <p class="hint">Conta o prazo a partir do dia seguinte ao início. Considera fins de semana e feriados nacionais; se terminar num dia sem expediente, passa para o dia útil seguinte. Confirme sempre com a lei aplicável: esta é uma ajuda, não substitui a sua verificação.</p>
       <form id="calc" class="grid4">
@@ -37,6 +38,8 @@ export default async function deadlines({ live }) {
     ${done.length ? `<section class="related"><div class="section-title"><h2>Cumpridos (${done.length})</h2></div><div class="list">${done.map(row).join('')}</div></section>` : ''}`;
 
   const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg); refresh(); } catch (e) { toast(e.message, true); } };
+  $('#icsDl').onclick = () => download('/api/deadlines.ics');
+  if ($('#winRem')) $('#winRem').onchange = (e) => act(() => api('/reminders', jsonOpts('PUT', { enabled: e.target.checked })), e.target.checked ? 'Aviso diário ativado.' : 'Aviso diário desativado.');
   $('#newDl').onclick = async () => { const v = await deadlineDialog(); if (v) act(() => api('/deadlines', jsonOpts('POST', v)), 'Prazo guardado.'); };
   $$('[data-done]').forEach((b) => (b.onclick = () => act(() => api(`/deadlines/${b.dataset.done}/done`, jsonOpts('PUT', { done: b.dataset.v === '1' })))));
   $$('[data-edit]').forEach((b) => (b.onclick = async () => {

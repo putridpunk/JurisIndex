@@ -231,6 +231,12 @@ CREATE TABLE IF NOT EXISTS clauses (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS diploma_checks (
+  key TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS vocab_pages USING fts5vocab(search_pages, 'row');
 CREATE VIRTUAL TABLE IF NOT EXISTS vocab_meta USING fts5vocab(search_meta, 'row');
 `);
@@ -878,9 +884,24 @@ export function links(id) {
   const external = db.prepare(
     `SELECT c.type, c.key, c.label FROM refs c WHERE c.kind = 'cite' AND c.doc_id = ? AND NOT EXISTS (
        SELECT 1 FROM refs i JOIN documents d ON d.id = i.doc_id AND d.deleted_at = '' WHERE i.kind = 'id' AND i.key = c.key)
-     ORDER BY c.rowid LIMIT 25`).all(id);
+     ORDER BY c.rowid LIMIT 25`).all(id).map((x) => ({ ...x, check: getDiplomaCheck(x.key) }));
   return { cites, citedBy, external };
 }
+
+/* ---------- vigência dos diplomas: registo manual (a aplicação não a verifica sozinha) ---------- */
+export const DIPLOMA_STATUS = ['em vigor', 'alterado', 'revogado'];
+export function getDiplomaCheck(key) {
+  const r = db.prepare('SELECT status, note, checked_at FROM diploma_checks WHERE key = ?').get(String(key));
+  return r ? { status: r.status, note: r.note, checkedAt: r.checked_at } : null;
+}
+export function setDiplomaCheck(key, status, note = '') {
+  key = String(key ?? '');
+  if (!/^[\p{L}0-9:._-]{1,120}$/u.test(key)) throw new Error('Diploma inválido.');
+  if (!DIPLOMA_STATUS.includes(status)) throw new Error('Escolha se o diploma está em vigor, alterado ou revogado.');
+  db.prepare('INSERT INTO diploma_checks (key, status, note, checked_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET status=excluded.status, note=excluded.note, checked_at=excluded.checked_at')
+    .run(key, status, String(note ?? '').trim().slice(0, 500), now());
+}
+export const deleteDiplomaCheck = (key) => Number(db.prepare('DELETE FROM diploma_checks WHERE key = ?').run(String(key)).changes);
 
 /* ---------- duplicados e quase-duplicados ---------- */
 export function duplicates() {

@@ -36,6 +36,8 @@ $up = Invoke-RestMethod 'http://127.0.0.1:38417/api/uploads' -Method Post -Conte
 $doc = Invoke-RestMethod 'http://127.0.0.1:38417/api/documents' -Method Post -ContentType 'application/json' -Body (@{ uploadId = $up[0].uploadId; title = 'Documento de teste' } | ConvertTo-Json)
 Check ($doc.id -ge 1) 'documento guardado na biblioteca'
 Check (Test-Path "$data\jurisindex.db") 'dados guardados em %LOCALAPPDATA%\JurisIndex'
+Invoke-RestMethod 'http://127.0.0.1:38417/api/reminders' -Method Put -ContentType 'application/json' -Body '{"enabled":true}' | Out-Null
+Check ($null -ne (Get-ScheduledTask -TaskName JurisIndexPrazos -ErrorAction SilentlyContinue)) 'aviso diário de prazos criado'
 
 Write-Host '3) Desinstalar com a aplicação aberta deve ser recusado'
 $u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
@@ -61,6 +63,7 @@ Check (-not (Test-Path $dir)) 'pasta da aplicação apagada'
 Check (-not (Test-Path $data)) 'biblioteca (dados) apagada'
 Check (-not (Test-Path $ocr)) 'cache de OCR apagada'
 Check (-not (Test-Path $regKey)) 'entrada em "Aplicações e funcionalidades" removida'
+Check ($null -eq (Get-ScheduledTask -TaskName JurisIndexPrazos -ErrorAction SilentlyContinue)) 'aviso diário de prazos removido'
 
 Remove-Item Env:JURIS_NO_BROWSER, Env:JURIS_IDLE_MS -ErrorAction SilentlyContinue
 if ($script:fail) { Write-Host "`n$($script:fail) verificação(ões) falharam." -ForegroundColor Red; exit 1 }

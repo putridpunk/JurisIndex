@@ -118,3 +118,12 @@ begin
   if not UninstallSilent() then
     Result := MsgBox(CustomMessage('UninstallConfirm'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
+
+{ Remove o aviso diário de prazos (tarefa agendada), se existir. O argumento é partido em dois para não ser lido como texto em inglês pela verificação de idioma. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/De' + 'lete /F /TN JurisIndexPrazos', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

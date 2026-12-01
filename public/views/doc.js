@@ -68,12 +68,14 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bExp">Exportar referência</button>
         <button class="btn" id="bShare">Partilhar (pacote)</button>
         <button class="btn" id="bCompare">Comparar com outro documento…</button>
+        ${d.ext === 'pdf' && ann.some((a) => a.page > 0 && (a.rects?.length || a.note)) ? '<button class="btn" id="bAnnPdf">Descarregar PDF com realces</button>' : ''}
         ${inTrash ? '' : '<button class="btn danger" id="bDel">Enviar para a lixeira</button>'}
         <input type="file" id="repPick" class="sr" accept=".pdf,.docx,.doc,.txt" aria-label="Escolher o novo ficheiro">
       </div>`;
     $('#bEdit').onclick = edit;
     $('#bCite').onclick = () => citeDialog(d);
     $('#bShare').onclick = () => download('/api/share/export?' + qs({ ids: id, name: d.title }));
+    if ($('#bAnnPdf')) $('#bAnnPdf').onclick = () => download(`/api/documents/${id}/annotated.pdf`);
     $('#bCompare').onclick = async () => { const o = await pickDocument('Comparar com…', { exclude: +id, text: `Vai comparar «${d.title}» com outro documento, para ver o que mudou.` }); if (o) go('/comparar', { a: id, b: o.id }); };
     const lis = $('#bListen');
     if (lis) lis.onclick = () => {
@@ -222,7 +224,10 @@ export default async function docView({ params, args, live }) {
     ${hasLinks ? `<section class="related"><div class="section-title"><h2>Ligações jurídicas</h2></div>
       ${links.cites.length ? `<h3 class="subh">Cita (na biblioteca)</h3><div class="list">${links.cites.map((r) => docLine(r)).join('')}</div>` : ''}
       ${links.citedBy.length ? `<h3 class="subh">Citado por</h3><div class="list">${links.citedBy.map((r) => docLine(r)).join('')}</div>` : ''}
-      ${links.external.length ? `<h3 class="subh">Outras referências citadas (não estão na biblioteca)</h3><div class="chips">${links.external.map((x) => { const l = officialLinks(x)[0]; return l ? `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.label)}">${esc(x.label)}</a>` : `<span class="chip">${esc(x.label)}</span>`; }).join('')}</div><p class="hint">Reconhecidas automaticamente a partir do texto; confirme sempre no documento.</p>` : ''}</section>` : ''}
+      ${links.external.length ? `<h3 class="subh">Outras referências citadas (não estão na biblioteca)</h3><div class="list">${links.external.map((x) => { const l = officialLinks(x)[0]; const c = x.check; const old = c && Date.now() - Date.parse(c.checkedAt) > 180 * 864e5;
+        return `<div class="item rowitem"><div class="grow">${l ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.label)}">${esc(x.label)}</a>` : esc(x.label)}
+          <div class="m">${c ? `<b>${esc(c.status)}</b>, confirmado por si a ${esc(fmtDate(c.checkedAt))}${old ? ' (há mais de 6 meses: confirme outra vez)' : ''}${c.note ? ' · ' + esc(c.note) : ''}` : 'Vigência ainda não confirmada por si.'}</div></div>
+          <button class="btn sm" data-dip="${esc(x.key)}" data-label="${esc(x.label)}">Registar vigência</button></div>`; }).join('')}</div><p class="hint">Reconhecidas automaticamente a partir do texto; confirme sempre no documento. A aplicação <b>não</b> verifica sozinha se um diploma está em vigor: abra a ligação oficial e registe aqui o que confirmou.</p>` : ''}</section>` : ''}
 
     ${sim.length ? `<section class="related"><div class="section-title"><h2>Documentos com texto semelhante</h2></div><div class="list">${sim.map((r) => docLine(r, `<div class="reason">termos em comum: ${esc(r.sharedTerms.join(', '))}</div>`)).join('')}</div></section>` : ''}
 
@@ -284,6 +289,14 @@ export default async function docView({ params, args, live }) {
       if (live()) $('#viewerHost').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${pdfSrc(+params.page || 0)}"></iframe>`;
     });
   }
+  $$('[data-dip]').forEach((b) => (b.onclick = async () => {
+    const cur = links.external.find((x) => x.key === b.dataset.dip)?.check;
+    const v = await dialog({ title: 'Vigência de ' + b.dataset.label, text: 'Confirme no site oficial (Diário da República ou EUR-Lex) e registe aqui o resultado, com a data de hoje.', ok: 'Guardar',
+      fields: `<div class="field"><label for="dp_s">Estado</label><select id="dp_s" name="status">${['em vigor', 'alterado', 'revogado'].map((s) => `<option ${s === (cur?.status || 'em vigor') ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+        <div class="field"><label for="dp_n">Nota (opcional)</label><input id="dp_n" name="note" maxlength="500" value="${esc(cur?.note || '')}"></div>` });
+    if (!v) return;
+    try { await api('/diploma-checks', jsonOpts('PUT', { key: b.dataset.dip, status: v.status, note: v.note })); toast('Vigência registada.'); refresh(); } catch (e) { toast(e.message, true); }
+  }));
   $('#addDl').onclick = async () => {
     const v = await deadlineDialog({}, { docId: +id });
     if (!v) return;

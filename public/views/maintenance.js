@@ -180,8 +180,16 @@ export default async function maintenance({ live }) {
     try {
       const r = await api('/update/check');
       out.innerHTML = r.latest == null ? `<div class="notice info">${esc(r.message || 'Sem informação de versões.')}</div>`
-        : r.newer ? `<div class="notice warn"><b>Está disponível a versão ${esc(r.latest)}</b> (tem a ${esc(r.current)}).${r.pageUrl ? ` <a href="${esc(r.pageUrl)}" target="_blank" rel="noopener">Ver novidades e descarregar</a>` : ''}</div>`
+        : r.newer ? `<div class="notice warn"><b>Está disponível a versão ${esc(r.latest)}</b> (tem a ${esc(r.current)}).${r.pageUrl ? ` <a href="${esc(r.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a>` : ''}
+          ${settings.installed && r.installerSha256 ? `<div class="actions" style="margin-top:8px"><button class="btn primary" id="bInstallUpd">Descarregar e instalar</button></div><p class="hint">A aplicação fecha, o instalador abre e a biblioteca mantém-se. O ficheiro é verificado antes de ser aberto.</p>` : '<p class="hint">Descarregue o instalador na página da versão e execute-o com a aplicação fechada.</p>'}</div>`
         : `<div class="notice ok">Está a usar a versão mais recente (${esc(r.current)}).</div>`;
+      const bi = $('#bInstallUpd');
+      if (bi) bi.onclick = async () => {
+        if (!(await confirmDlg('Atualizar para a versão ' + r.latest + '?', 'A aplicação vai descarregar a atualização, fechar-se e abrir o instalador. Os seus documentos não são tocados. Guarde o que estiver a fazer.', 'Descarregar e instalar'))) return;
+        bi.disabled = true; bi.textContent = 'A descarregar…';
+        try { await api('/update/install', jsonOpts('POST', {})); out.innerHTML = '<div class="notice ok">Atualização descarregada. A aplicação vai fechar e o instalador vai abrir.</div>'; }
+        catch (e) { bi.disabled = false; bi.textContent = 'Descarregar e instalar'; toast(e.message, true); }
+      };
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
   };
   const q = $('#bQuit');
