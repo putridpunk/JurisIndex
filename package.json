@@ -8,7 +8,8 @@
     "test": "node --test --test-timeout=120000 \"test/*.test.js\"",
     "seed": "node scripts/make-samples.js",
     "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1",
-    "idioma": "node scripts/verificar-idioma.mjs"
+    "idioma": "node scripts/verificar-idioma.mjs",
+    "bench:ocr": "node scripts/bench-ocr.js"
   },
   "repository": {
     "type": "git",
@@ -22,6 +23,7 @@
   },
   "homepage": "https://github.com/putridpunk/JurisIndex#readme",
   "dependencies": {
+    "@kenjiuno/msgreader": "^1.29.0",
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fra": "^1.0.0",
@@ -34,12 +36,14 @@
     "mammoth": "^1.13.0",
     "multer": "^2.5.0",
     "pdfjs-dist": "^6.5.438",
+    "pdfkit": "^0.21.0",
     "tesseract.js": "^7.0.0",
     "undici": "^8.14.0",
     "word-extractor": "^1.0.4",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
-    "pdfkit": "^0.21.0"
+    "axe-core": "^4.14.1",
+    "playwright-core": "^1.65.1"
   }
 }

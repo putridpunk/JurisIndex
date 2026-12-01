@@ -36,6 +36,9 @@ const STEPS = [
   { route: '#/colecoes', target: '#newCol', title: 'Coleções',
     text: `<p>Uma <b>coleção</b> junta documentos de vários assuntos num só lugar, como uma pasta de trabalho. Um documento pode estar em várias coleções.</p>
       <p>Pode ainda organizar tudo com <b>categorias</b>, <b>etiquetas</b> e <b>palavras-chave</b> (em «Palavras-chave e categorias») e partilhar uma coleção com um colega.</p>` },
+  { route: '#/prazos', target: '#calc', title: 'Prazos e lembretes',
+    text: `<p>Registe <b>prazos</b> e audiências e deixe a aplicação avisar quando estiverem a chegar. A <b>calculadora</b> conta dias corridos ou úteis, com feriados e férias judiciais.</p>
+      <p>É uma ajuda: confirme sempre a contagem com a lei aplicável.</p>` },
   { route: '#/manutencao', target: '#bBackup', title: 'Proteger os seus documentos',
     text: `<p>Faça <b>cópias de segurança</b> com regularidade. Aqui pode criar uma cópia agora ou ativar a <b>cópia automática</b> para uma pasta (por exemplo, num disco externo).</p>
       <p>Se eliminar um documento por engano, vai para a <b>Lixeira</b> e fica lá 30 dias, por isso pode recuperá-lo.</p>` },

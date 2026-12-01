@@ -163,5 +163,32 @@ export function parseEml(raw) {
     to: h('to'),
     date: date && !isNaN(date) ? date.toISOString().slice(0, 10) : '',
     text: bestText(raw).replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(),
+    attachments: emlAttachments(raw),
   };
+}
+
+function partsOf(raw) {
+  const { headers, body } = splitHeaders(raw);
+  const ct = headers['content-type'] || 'text/plain';
+  if (/^multipart\//i.test(ct)) {
+    const boundary = param(ct, 'boundary');
+    if (!boundary) return [];
+    return body.split('--' + boundary).slice(1).filter((p) => !p.startsWith('--')).flatMap((p) => partsOf(p.replace(/^\r?\n/, '')));
+  }
+  return [{ headers, body }];
+}
+
+/** Anexos de um e-mail (ficheiros codificados em base64 ou quoted-printable). */
+export function emlAttachments(raw) {
+  const out = [];
+  for (const { headers, body } of partsOf(raw)) {
+    const disp = headers['content-disposition'] || '';
+    const type = headers['content-type'] || '';
+    const name = param(disp, 'filename') || param(type, 'name');
+    if (!name || !(/attachment/i.test(disp) || /^(application|image|audio|video)\//i.test(type))) continue;
+    const enc = (headers['content-transfer-encoding'] || '').toLowerCase();
+    const buffer = enc === 'base64' ? Buffer.from(body.replace(/\s+/g, ''), 'base64') : enc === 'quoted-printable' ? Buffer.from(qpBytes(body)) : Buffer.from(body, 'latin1');
+    out.push({ name: decodeWords(name).replace(/[\\/:*?"<>|]/g, '_'), buffer });
+  }
+  return out;
 }

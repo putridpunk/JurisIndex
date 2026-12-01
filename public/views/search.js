@@ -1,4 +1,4 @@
-import { view, $, esc, qs, plural, api, jsonOpts, dialog, toast, getFacets, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, short } from '../core.js';
+import { tagChip, view, $, esc, qs, plural, api, jsonOpts, dialog, toast, getFacets, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, short } from '../core.js';
 import { pager } from '../components.js';
 
 const ADV = ['title', 'author', 'keywords', 'description', 'content', 'nature'];
@@ -61,6 +61,6 @@ function renderResults(r, params) {
       <div class="r-meta">${extBadge(d.ext)}${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}
         ${[d.author, fmtDate(d.date), d.source].filter(Boolean).map(esc).join(' · ')}</div>
       ${d.snippet ? `<p class="snip">${d.snippetPage ? `<a class="pagelink" href="#/doc/${d.id}?${qs({ q: text, page: d.snippetPage })}">Página ${d.snippetPage}</a> ` : ''}${d.snippet}</p>` : d.description ? `<p class="snip desc">${esc(short(d.description, 260))}</p>` : ''}
-      <div class="chips">${kwChips(d.keywords.slice(0, 8))}${d.tags.map((t) => `<a class="chip tag" href="#/library?${qs({ tagIs: t })}">${esc(t)}</a>`).join('')}</div>
+      <div class="chips">${kwChips(d.keywords.slice(0, 8))}${d.tags.map((t) => tagChip(t)).join('')}</div>
     </article>`).join('') + pager(r, { path: '/search', params });
 }

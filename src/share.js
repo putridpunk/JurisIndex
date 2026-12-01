@@ -9,7 +9,7 @@ import * as store from './db.js';
 import { FILES_DIR, TMP_DIR } from './db.js';
 import { validateFile, FileError } from './extract.js';
 import { extractPool } from './pool.js';
-import { sha256File, rmFile } from './ingest.js';
+import { sha256File, rmFile, placeFile } from './ingest.js';
 
 const MAX_PACKAGE_BYTES = 50 * 1024 ** 3;
 const MAX_PAGES_JSON = 30 * 1024 * 1024; // acima disto não leva o texto no pacote (é lido de novo na importação)
@@ -88,13 +88,12 @@ export async function importPackage(zipPath, { cleanMeta, collectionName } = {})
           const x = await extractPool.run('extract', { path: src, ext });
           pages = x.pages; paged = x.paged; needsOcr = x.needsOcr;
         }
-        const storedName = `${crypto.randomUUID()}.${ext}`;
-        await fsp.rename(src, path.join(FILES_DIR, storedName));
+        const { storedName, reused } = await placeFile(src, sha, ext);
         const size = (await fsp.stat(path.join(FILES_DIR, storedName))).size;
         let id;
         try {
           id = store.createDocument(meta, { fileName, storedName, ext, mime, size, sha256: sha, paged, ocrStatus: d.ocr ? 'done' : needsOcr ? 'needed' : '' }, pages);
-        } catch (e) { await rmFile(path.join(FILES_DIR, storedName)); throw e; }
+        } catch (e) { if (!reused) await rmFile(path.join(FILES_DIR, storedName)); throw e; }
         if (d.notes) store.setNotes(id, String(d.notes));
         for (const a of Array.isArray(d.annotations) ? d.annotations.slice(0, 500) : []) { try { store.addAnnotation(id, a); } catch { /* ignora anotações inválidas */ } }
         out.imported++;

@@ -9,6 +9,7 @@ export default async function collections({ live }) {
     ${list.length ? `<div class="list">${list.map((c) => `<div class="item rowitem">
         <a class="grow" href="#/library?collection=${c.id}"><div class="t">${esc(c.name)}</div><div class="m">${plural(c.n, 'documento', 'documentos')}${c.description ? ' · ' + esc(c.description) : ''}</div></a>
         <a class="btn sm" href="#/library?collection=${c.id}">Abrir</a>
+        <a class="btn sm" href="#/cronologia?collection=${c.id}">Cronologia</a>
         <button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.name)}">Editar</button>
         <button class="btn sm danger" data-del="${c.id}" aria-label="Apagar ${esc(c.name)}">Apagar</button></div>`).join('')}</div>`
     : '<div class="card empty"><h2>Ainda não tem coleções</h2><p>Crie uma coleção e, na biblioteca, selecione documentos e use “Adicionar a coleção”.</p></div>'}`;

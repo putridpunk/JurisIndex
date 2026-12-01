@@ -1,7 +1,7 @@
-import { view, $, $$, esc, plural, api, jsonOpts, confirmDlg, toast, refresh, download, sleep, fmtDateTime, fmtSize, getSettings } from '../core.js';
+import { view, $, $$, esc, plural, api, jsonOpts, confirmDlg, toast, refresh, download, sleep, fmtDateTime, fmtSize, getSettings, TAG_COLORS, tagKey } from '../core.js';
 
 export default async function maintenance({ live }) {
-  const [stats, jobs, auto, settings] = await Promise.all([api('/stats'), api('/jobs'), api('/autobackup'), getSettings(true)]);
+  const [stats, jobs, auto, settings, lastInt, facets] = await Promise.all([api('/stats'), api('/jobs'), api('/autobackup'), getSettings(true), api('/integrity/last'), api('/facets')]);
   if (!live()) return;
   const watch = jobs.watch;
   const cfg = watch.config;
@@ -65,6 +65,34 @@ export default async function maintenance({ live }) {
         <p>Se ativar, a aplicação pode completar os dados de um artigo a partir do seu DOI, consultando o serviço público Crossref. Só é enviado o DOI, nunca o conteúdo dos documentos. Está desligada por omissão.</p>
         <label class="check"><input type="checkbox" id="onlineLookup" ${settings.onlineLookup ? 'checked' : ''}> Permitir consultas por DOI</label></section>
 
+      <section class="card"><h2>Verificar a biblioteca</h2>
+        <p>Confirma que a base de dados, os índices de pesquisa e os ficheiros estão íntegros.${lastInt ? ` Última verificação: <b>${esc(fmtDateTime(lastInt.at))}</b> (${lastInt.problems ? plural(lastInt.problems, 'problema', 'problemas') : 'sem problemas'}).` : ' Ainda não foi feita nenhuma verificação.'}</p>
+        <div class="actions"><button class="btn primary" id="bInt">Verificar agora</button><button class="btn" id="bIntDeep">Verificação completa (mais lenta)</button></div>
+        <div id="intOut" aria-live="polite" style="margin-top:12px"></div>
+        <h3 class="subh">Poupar espaço</h3>
+        <p class="hint">Se o mesmo ficheiro foi guardado mais do que uma vez, mantém-se só uma cópia no disco. Os documentos não mudam.</p>
+        <button class="btn" id="bDedupe">Libertar espaço</button></section>
+
+      <section class="card"><h2>Etiquetas com cor</h2>
+        <p>Dê uma cor a cada etiqueta para as reconhecer mais depressa. O nome da etiqueta aparece sempre escrito: a cor é só um reforço.</p>
+        ${facets.tags.length ? `<form id="tagColors"><div class="tagcolors">${facets.tags.slice(0, 60).map((t, i) => `<div class="field"><label for="tc${i}">${esc(t.value)}</label>
+          <select id="tc${i}" data-tag="${esc(tagKey(t.value))}"><option value="">Sem cor</option>${Object.entries(TAG_COLORS).map(([k, l]) => `<option value="${k}" ${settings.tagColors[tagKey(t.value)] === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}</div>
+          <div class="actions"><button class="btn primary" type="submit">Guardar cores</button></div></form>` : '<p class="hint">Ainda não há etiquetas. Pode criá-las na ficha de cada documento.</p>'}</section>
+
+      <section class="card"><h2>Assistente de inteligência artificial (opcional)</h2>
+        <p>Resume documentos e responde a perguntas sobre eles, usando um modelo que corre <b>neste computador</b> através do programa gratuito <b>Ollama</b>. Nada sai do computador: a aplicação só aceita endereços locais. Está desligado por omissão e as respostas podem ter erros.</p>
+        <form id="aiForm"><label class="check"><input type="checkbox" name="aiEnabled" ${settings.aiEnabled ? 'checked' : ''}> Ativar o assistente</label>
+          <div class="field"><label for="ai_url">Endereço do Ollama</label><input id="ai_url" name="aiUrl" value="${esc(settings.aiUrl || 'http://127.0.0.1:11434')}" autocomplete="off"></div>
+          <div class="field"><label for="ai_model">Modelo</label><input id="ai_model" name="aiModel" list="aiModels" value="${esc(settings.aiModel)}" placeholder="por exemplo, llama3.2" autocomplete="off"><datalist id="aiModels"></datalist></div>
+          <div class="actions"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" id="aiTest">Testar ligação</button></div></form>
+        <div id="aiOutM" aria-live="polite" style="margin-top:10px"></div></section>
+
+      <section class="card"><h2>Novas versões e ligações oficiais (opcional)</h2>
+        <p>Se ativar, a aplicação pode perguntar ao GitHub se existe uma versão mais recente do JurisIndex. Só é enviado o pedido, nunca dados seus. Está desligado por omissão.</p>
+        <label class="check"><input type="checkbox" id="onlineUpdates" ${settings.onlineUpdates ? 'checked' : ''}> Permitir a verificação de novas versões</label>
+        <div class="actions" style="margin-top:8px"><button class="btn" id="bUpd" ${settings.onlineUpdates ? '' : 'disabled'}>Procurar atualização</button></div><div id="updOut" aria-live="polite" style="margin-top:10px"></div>
+        <p class="hint" style="margin-top:14px">Nos documentos, os diplomas citados têm ligações para o Diário da República e para o EUR-Lex. A aplicação <b>não</b> verifica sozinha se um diploma foi revogado: confirme sempre no site oficial.</p></section>
+
       <section class="card"><h2>Ferramentas</h2>
         <p><b>Reanalisar PDF antigos.</b> Recupera os números de página nos PDF importados por versões anteriores.</p>
         <div class="actions"><button class="btn" id="bReextract">${jobs.reextract.running ? `A reanalisar… ${jobs.reextract.done} de ${jobs.reextract.total}` : 'Reanalisar PDF'}</button></div>
@@ -110,6 +138,52 @@ export default async function maintenance({ live }) {
   $('#onlineLookup').onchange = (e) => run(() => api('/settings', jsonOpts('PUT', { onlineLookup: e.target.checked })), e.target.checked ? 'Consulta por DOI ativada.' : 'Consulta por DOI desativada.');
   $('#bReextract').onclick = () => run(async () => { await api('/maintenance/reextract', jsonOpts('POST')); toast('Reanálise iniciada em segundo plano.'); });
   $('#bReindex').onclick = () => run(async () => { const r = await api('/maintenance/reindex', jsonOpts('POST')); toast(`Índice reconstruído (${plural(r.updated, 'ficha', 'fichas')}).`); });
+  const intRun = async (deep) => {
+    const out = $('#intOut');
+    out.innerHTML = '<span class="spin"></span> A verificar… pode demorar.';
+    try {
+      const r = await api('/integrity/check', jsonOpts('POST', { deep }));
+      const li = (arr, f) => arr.length ? `<li>${f(arr)}</li>` : '';
+      out.innerHTML = r.problems ? `<div class="notice err"><b>${plural(r.problems, 'problema encontrado', 'problemas encontrados')}</b><ul>
+        ${r.sqlite !== 'ok' ? `<li>A base de dados tem erros: ${esc(r.sqlite)}</li>` : ''}${li(r.fts, (a) => `Índices de pesquisa com erros: ${esc(a.join(', '))}`)}
+        ${li(r.missingFiles, (a) => `${plural(a.length, 'documento sem ficheiro', 'documentos sem ficheiro')}: ${a.slice(0, 5).map((x) => esc(x.title)).join('; ')}`)}
+        ${li(r.changedFiles, (a) => `${plural(a.length, 'ficheiro alterado', 'ficheiros alterados')}: ${a.slice(0, 5).map((x) => esc(x.title)).join('; ')}`)}
+        ${li(r.orphanFiles, (a) => `${plural(a.length, 'ficheiro sem documento', 'ficheiros sem documento')}`)}${li(r.missingIndex, (a) => `${plural(a.length, 'ficha fora do índice', 'fichas fora do índice')}`)}${li(r.missingText, (a) => `${plural(a.length, 'documento sem texto indexado', 'documentos sem texto indexado')}`)}</ul>
+        <div class="actions">${r.missingIndex.length || r.fts.length ? '<button class="btn sm" data-rep="indice-fichas">Reconstruir o índice</button>' : ''}${r.orphanFiles.length ? '<button class="btn sm" data-rep="orfaos">Pôr ficheiros sem documento de lado</button>' : ''}${r.missingFiles.length ? '<button class="btn sm" data-rep="em-falta">Enviar documentos sem ficheiro para a lixeira</button>' : ''}${r.missingText.length ? '<button class="btn sm" data-rep="texto">Ler o texto outra vez</button>' : ''}</div>
+        <p class="hint">Nada é apagado de forma definitiva: os ficheiros ficam numa pasta à parte e os documentos na lixeira.</p></div>`
+        : `<div class="notice ok"><b>Tudo em ordem.</b> ${plural(r.documents, 'documento verificado', 'documentos verificados')}${deep ? ', incluindo o conteúdo dos ficheiros' : ''}.</div>`;
+      $$('[data-rep]', out).forEach((b) => (b.onclick = () => run(async () => { const x = await api('/integrity/repair', jsonOpts('POST', { action: b.dataset.rep })); toast(`${plural(x.fixed, 'item corrigido', 'itens corrigidos')}.`); })));
+    } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+  };
+  $('#bInt').onclick = () => intRun(false);
+  $('#bIntDeep').onclick = () => intRun(true);
+  $('#bDedupe').onclick = () => run(async () => { const r = await api('/maintenance/dedupe', jsonOpts('POST', {})); toast(r.files ? `Libertados ${fmtSize(r.bytes)} (${plural(r.files, 'ficheiro repetido', 'ficheiros repetidos')}).` : 'Não há ficheiros repetidos.'); });
+  const tc = $('#tagColors');
+  if (tc) tc.onsubmit = (e) => { e.preventDefault(); const m = {}; $$('[data-tag]', tc).forEach((s) => { if (s.value) m[s.dataset.tag] = s.value; }); run(() => api('/settings', jsonOpts('PUT', { tagColors: m })), 'Cores guardadas.'); };
+  $('#aiForm').onsubmit = (e) => { e.preventDefault(); const f = e.target; run(() => api('/settings', jsonOpts('PUT', { aiEnabled: f.aiEnabled.checked, aiUrl: f.aiUrl.value, aiModel: f.aiModel.value })), 'Definições do assistente guardadas.'); };
+  $('#aiTest').onclick = async () => {
+    const out = $('#aiOutM');
+    out.innerHTML = '<span class="spin"></span> A testar…';
+    try {
+      await api('/settings', jsonOpts('PUT', { aiUrl: $('#ai_url').value }));
+      const r = await api('/ai/status?probe=1');
+      if (r.reachable) {
+        $('#aiModels').innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join('');
+        out.innerHTML = `<div class="notice ok">Ligação feita. ${r.models.length ? `Modelos instalados: ${r.models.map(esc).join(', ')}.` : 'Ainda não tem nenhum modelo instalado no Ollama.'}</div>`;
+      } else out.innerHTML = `<div class="notice err">${esc(r.error || 'Não foi possível ligar ao Ollama. Confirme que está instalado e aberto.')}</div>`;
+    } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+  };
+  $('#onlineUpdates').onchange = (e) => run(() => api('/settings', jsonOpts('PUT', { onlineUpdates: e.target.checked })), e.target.checked ? 'Verificação de versões ativada.' : 'Verificação de versões desativada.');
+  $('#bUpd').onclick = async () => {
+    const out = $('#updOut');
+    out.innerHTML = '<span class="spin"></span> A procurar…';
+    try {
+      const r = await api('/update/check');
+      out.innerHTML = r.latest == null ? `<div class="notice info">${esc(r.message || 'Sem informação de versões.')}</div>`
+        : r.newer ? `<div class="notice warn"><b>Está disponível a versão ${esc(r.latest)}</b> (tem a ${esc(r.current)}).${r.pageUrl ? ` <a href="${esc(r.pageUrl)}" target="_blank" rel="noopener">Ver novidades e descarregar</a>` : ''}</div>`
+        : `<div class="notice ok">Está a usar a versão mais recente (${esc(r.current)}).</div>`;
+    } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+  };
   const q = $('#bQuit');
   if (q) q.onclick = () => document.getElementById('quitBtn').click();
 

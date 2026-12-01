@@ -29,6 +29,15 @@ Pop-Location
 # poda: usamos os dados de OCR "best_int"; a versão normal duplicaria o tamanho
 Get-ChildItem "$stage\app\node_modules\@tesseract.js-data\*\4.0.0" -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 
+# idiomas de OCR opcionais (francês e espanhol): ficam fora do pacote principal e são componentes do instalador
+foreach ($l in 'fra', 'spa') {
+  $src = "$stage\app\node_modules\@tesseract.js-data\$l"
+  if (Test-Path $src) {
+    New-Item -ItemType Directory -Force "$root\build\opt" | Out-Null
+    Move-Item $src "$root\build\opt\$l"
+  }
+}
+
 # Node portátil com outro nome: o desinstalador reconhece a aplicação aberta por este nome de processo
 $node = node -p "process.execPath"
 Copy-Item $node "$stage\JurisIndex.exe"

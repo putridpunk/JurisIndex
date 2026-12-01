@@ -27,11 +27,18 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 
 ## O que faz
 
-- **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML) e imagens (JPG/PNG/WEBP/BMP). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
+- **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML e MSG, com os anexos) e imagens (JPG/PNG/WEBP/BMP); **digitalização direta** com o scanner (Windows). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
 - **Pesquisa:** título, autor, palavras-chave, natureza, descrição, notas e texto integral; ignora maiúsculas e acentos, aceita singular/plural, frases entre aspas e filtros; **"Quis dizer…?"** corrige gralhas com o vocabulário da biblioteca; favorece palavras que aparecem juntas. Os resultados indicam a **página** do PDF.
 - **OCR** (português, inglês, francês, espanhol): lê documentos digitalizados e imagens em segundo plano, endireita páginas tortas e ignora páginas em branco.
 - **Organização:** categorias, etiquetas, palavras-chave, coleções, favoritos, notas privadas, pesquisas guardadas, **revisão guiada** dos documentos importados, **histórico de alterações** de cada ficha.
 - **Jurídico:** reconhece diplomas, números de processo e ECLI; liga acórdãos e pareceres aos diplomas que citam; **índice de artigos citados** («artigo 483.º do Código Civil»); **documentos com texto semelhante**; excertos guardados com página e citação.
+- **Visualizador de PDF próprio:** páginas carregadas só quando aparecem (PDF grandes ficam fluidos), miniaturas, zoom, pesquisa com o termo realçado e **realces** em várias cores, guardados como excertos com a página.
+- **Prazos e lembretes:** calculadora (dias corridos ou úteis, feriados nacionais, férias judiciais), lembretes no painel inicial e prazos ligados a documentos e coleções.
+- **Cronologia** de uma coleção (processo), **comparação de duas versões** de um documento e **banco de cláusulas e modelos**.
+- **Filtros por tribunal, relator e ano** (reconhecidos no texto dos acórdãos), colunas da tabela à escolha e **etiquetas com cor**.
+- **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado.
+- **Assistente de IA local (opcional):** resumos e perguntas sobre um documento através do Ollama, só em endereços do próprio computador; desligado por omissão.
+- **Verificação de novas versões** (opcional, desligada por omissão) e **verificação de integridade** da biblioteca, com reparações seguras.
 - **Citações** (NP 405, APA, OSCOLA), **bibliografia** de uma coleção (imprimir, copiar ou Word) e exportação de referências (CSV, BibTeX, RIS).
 - **Partilha** com um colega: pacote `.jurisindex` (documentos, fichas, notas, excertos, texto já lido) importável noutra instalação, sem duplicar.
 - **Acessibilidade:** tamanho do texto até 220 %, tipos de letra (Atkinson Hyperlegible, **OpenDyslexic**, Lexend, serifa), temas (escuro, creme, **alto contraste**), espaçamento de linhas/letras/palavras, largura do texto, botões maiores, ligações sublinhadas, realce de foco, menos animações e **leitura em voz alta**. As preferências aplicam-se também à pré-visualização dos documentos.
@@ -47,7 +54,8 @@ Tudo fica numa pasta de dados: `jurisindex.db` (SQLite) e `files/` (originais). 
 - **Tarefas pesadas fora do servidor:** leitura de ficheiros (limites de memória e de tempo) e OCR em *worker threads* com fila e retoma; vigilância de pastas por eventos do sistema.
 - **Segurança:** validação por assinatura dos ficheiros, limite contra *zip bombs*, pré-visualizações em *sandbox*, captura web que recusa endereços internos (incluindo redirecionamentos e DNS enganador).
 - **Frontend:** SPA em JavaScript puro (módulos ES, sem build), fontes locais.
-- **Migração:** bibliotecas de versões anteriores são migradas ao arrancar.
+- **Migração:** bibliotecas de versões anteriores são migradas ao arrancar, depois de uma **cópia automática** da base de dados (pasta `_antes-da-atualizacao`).
+- **Armazenamento:** ficheiros iguais guardam-se uma só vez no disco.
 - Sem autenticação: uso local. Não exponha `HOST` à rede sem um proxy com autenticação.
 
 ## Testes e desempenho
@@ -57,7 +65,10 @@ npm run seed        # gera ficheiros de exemplo em ./samples (incluindo um PDF d
 npm test            # testes (API, funcionalidades, unidades, idioma); corre também no GitHub Actions
 npm run idioma      # verifica que o texto visível está em português de Portugal
 node scripts/bench.js 1500 10    # teste de carga: 1500 PDF de 10 páginas
+npm run bench:ocr -- pasta       # velocidade e exatidão do OCR com digitalizações reais (um .txt com o texto correto ao lado de cada ficheiro)
 ```
+
+Os testes da interface (`test/ui.test.js`) abrem cada página no Edge ou no Chrome, confirmam que não há erros e correm o axe-core (acessibilidade). Se não houver nenhum browser instalado, são ignorados.
 
 ## Língua
 

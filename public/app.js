@@ -17,6 +17,10 @@ import review from './views/review.js';
 import bibliography from './views/bibliography.js';
 import diagnostics from './views/diagnostics.js';
 import help from './views/help.js';
+import deadlines from './views/deadlines.js';
+import timeline from './views/timeline.js';
+import compare from './views/compare.js';
+import clauses from './views/clauses.js';
 import { startTutorial } from './tutorial.js';
 
 initA11y();
@@ -37,6 +41,10 @@ const routes = [
   [/^\/rever$/, review, '/library'],
   [/^\/bibliografia$/, bibliography, '/library'],
   [/^\/ajuda$/, help, '/ajuda'],
+  [/^\/prazos$/, deadlines, '/prazos'],
+  [/^\/cronologia$/, timeline, '/colecoes'],
+  [/^\/comparar$/, compare, '/library'],
+  [/^\/clausulas$/, clauses, '/clausulas'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 
@@ -105,4 +113,5 @@ getSettings().then((s) => {
   };
 }).catch(() => {});
 
-route();
+// as definições (por exemplo, as cores das etiquetas) carregam-se antes de desenhar a primeira página
+getSettings().catch(() => {}).finally(() => route());

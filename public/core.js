@@ -1,4 +1,6 @@
 /* Núcleo partilhado: utilitários, API, diálogos e formatação. */
+import { norm } from './norm.js';
+
 export const view = document.getElementById('view');
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -98,9 +100,19 @@ export const remember = (q) => { if (q) api('/history', jsonOpts('POST', { q }))
 /* ---------- definições do servidor (em cache) ---------- */
 let settingsCache = null;
 export async function getSettings(force) {
-  if (!settingsCache || force) settingsCache = await api('/settings');
+  if (!settingsCache || force) {
+    settingsCache = await api('/settings');
+    tagColors = settingsCache.tagColors || {};
+  }
   return settingsCache;
 }
+
+/* ---------- etiquetas com cor (o texto da etiqueta está sempre visível: a cor é só um reforço) ---------- */
+export const TAG_COLORS = { azul: 'Azul', verde: 'Verde', vermelho: 'Vermelho', laranja: 'Laranja', roxo: 'Roxo', cinza: 'Cinzento', castanho: 'Castanho', rosa: 'Rosa' };
+let tagColors = {};
+export const tagKey = (t) => norm(t).replace(/\s+/g, ' ').trim();
+export const tagColorOf = (t) => tagColors[tagKey(t)] || '';
+export const tagChip = (t) => `<a class="chip tag ${tagColorOf(t) ? 'c-' + tagColorOf(t) : ''}" href="#/library?${qs({ tagIs: t })}">${esc(t)}</a>`;
 
 /* ---------- facetas (cache curta) ---------- */
 let facetCache = null;

@@ -1,22 +1,37 @@
-import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, go, refresh, sleep, extBadge, fmtDate, fmtTs, fmtSize, fmtDateTime, kwChips, download, getSettings } from '../core.js';
+import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, go, refresh, sleep, extBadge, fmtDate, fmtTs, fmtSize, fmtDateTime, kwChips, download, getSettings, tagChip } from '../core.js';
 import { a11yQuery, speak, stopSpeaking, ttsAvailable } from '../a11y.js';
 import { excerptText, currentStyle } from './excerpts.js';
-import { metaFields, bindMetaFields, exportDialog, collectionDialog, citeDialog } from '../components.js';
+import { metaFields, bindMetaFields, exportDialog, collectionDialog, citeDialog, pickDocument, deadlineDialog } from '../components.js';
+import { mountPdfViewer } from '../pdfviewer.js';
+import { officialLinks } from '../official.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
-  const [d, f, rel, links, ann, arts, sim, settings] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
-    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings()]);
+  const [d, f, rel, links, ann, arts, sim, settings, dls] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
+    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`)]);
   const matches = params.q ? await api(`/documents/${id}/matches?${qs({ q: params.q })}`) : [];
   if (!live()) return;
 
   const fileUrl = `/api/documents/${id}/file`;
   const pdfSrc = (page) => `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}#${page ? `page=${page}&` : ''}toolbar=1&navpanes=0&view=FitH`;
   const srcFor = (page) => (d.ext === 'pdf' ? pdfSrc(page) : `/api/documents/${id}/preview?t=${Date.parse(d.updatedAt) || 0}&${a11yQuery()}`);
+  let viewerCtl = null; // visualizador próprio de PDF (se não carregar, usa o do browser)
   const showPage = (page) => {
-    $('.viewer').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(page)}"></iframe>`;
+    if (viewerCtl) viewerCtl.goto(page);
+    else $('.viewer').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(page)}"></iframe>`;
     $('.viewer').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
+  const saveHighlight = async (h) => {
+    const v = await dialog({ title: 'Realçar e guardar excerto', text: `Página ${h.page}: «${h.quote.slice(0, 160)}${h.quote.length > 160 ? '…' : ''}»`, ok: 'Guardar realce',
+      fields: '<div class="field"><label for="hl_note">Comentário (opcional)</label><input id="hl_note" name="note" maxlength="500" autocomplete="off"></div>' });
+    if (!v) return;
+    try {
+      await api(`/documents/${id}/annotations`, jsonOpts('POST', { kind: 'excerpt', page: h.page, quote: h.quote, rects: h.rects, color: h.color, note: v.note }));
+      toast('Realce guardado como excerto.');
+      refresh();
+    } catch (e) { toast(e.message, true); }
+  };
+  const extLinks = (ref) => officialLinks(ref).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' · ');
   const dd = (label, html) => `<div><dt>${label}</dt><dd>${html}</dd></div>`;
   const inTrash = !!d.deletedAt;
 
@@ -37,12 +52,12 @@ export default async function docView({ params, args, live }) {
         <div class="sec"><h3>Informação bibliográfica</h3><dl>
           ${dd('Natureza do documento', d.nature ? `<a class="chip nature" href="#/library?${qs({ natureIs: d.nature })}">${esc(d.nature)}</a>` : '')}
           ${dd('Autor(es)', d.authors.map((a) => `<a href="#/library?${qs({ authorIs: a })}">${esc(a)}</a>`).join('; '))}
-          ${dd('Data de publicação', esc(fmtDate(d.date)))}${dd('Fonte', esc(d.source))}
-          ${d.identifiers.length ? dd('Identificadores', `<div class="chips">${d.identifiers.map((i) => `<a class="chip" href="#/search?${qs({ q: i.label.replace(/^Processo n\.º /, '') })}" title="Pesquisar este identificador">${esc(i.label)}</a>`).join('')}</div>`) : ''}</dl></div>
+          ${dd('Data de publicação', esc(fmtDate(d.date)))}${dd('Fonte', esc(d.source))}${d.tribunal ? dd('Tribunal', `<a href="#/library?${qs({ tribunalIs: d.tribunal })}">${esc(d.tribunal)}</a>`) : ''}${d.relator ? dd('Relator(a)', `<a href="#/library?${qs({ relatorIs: d.relator })}">${esc(d.relator)}</a>`) : ''}
+          ${d.identifiers.length ? dd('Identificadores', `<div class="chips">${d.identifiers.map((i) => `<a class="chip" href="#/search?${qs({ q: i.label.replace(/^Processo n\.º /, '') })}" title="Pesquisar este identificador">${esc(i.label)}</a>`).join('')}</div><div class="hint" style="margin-top:6px">${d.identifiers.map((i) => extLinks(i)).filter(Boolean).join('<br>')}</div>`) : ''}</dl></div>
         <div class="sec"><h3>Classificação</h3><dl>
           ${dd('Palavras-chave', `<div class="chips">${kwChips(d.keywords)}</div>`)}
           ${dd('Categoria', d.category ? `<a href="#/library?${qs({ category: d.category })}">${esc(d.category)}</a>` : '')}
-          ${dd('Etiquetas', `<div class="chips">${d.tags.map((t) => `<a class="chip tag" href="#/library?${qs({ tagIs: t })}">${esc(t)}</a>`).join('')}</div>`)}
+          ${dd('Etiquetas', `<div class="chips">${d.tags.map((t) => tagChip(t)).join('')}</div>`)}
           ${dd('Descrição', esc(d.description))}</dl></div>
         <div class="sec"><h3>Ficheiro</h3><dl>
           ${dd('Documento original', `${extBadge(d.ext)}${esc(d.fileName)}`)}
@@ -52,12 +67,14 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bRep">Substituir ficheiro</button>
         <button class="btn" id="bExp">Exportar referência</button>
         <button class="btn" id="bShare">Partilhar (pacote)</button>
+        <button class="btn" id="bCompare">Comparar com outro documento…</button>
         ${inTrash ? '' : '<button class="btn danger" id="bDel">Enviar para a lixeira</button>'}
         <input type="file" id="repPick" class="sr" accept=".pdf,.docx,.doc,.txt" aria-label="Escolher o novo ficheiro">
       </div>`;
     $('#bEdit').onclick = edit;
     $('#bCite').onclick = () => citeDialog(d);
     $('#bShare').onclick = () => download('/api/share/export?' + qs({ ids: id, name: d.title }));
+    $('#bCompare').onclick = async () => { const o = await pickDocument('Comparar com…', { exclude: +id, text: `Vai comparar «${d.title}» com outro documento, para ver o que mudou.` }); if (o) go('/comparar', { a: id, b: o.id }); };
     const lis = $('#bListen');
     if (lis) lis.onclick = () => {
       if (speechSynthesis.speaking) return stopSpeaking();
@@ -159,7 +176,7 @@ export default async function docView({ params, args, live }) {
     <a class="crumb" href="#/library">← Voltar à biblioteca</a>
     <div class="page-head"><h1 id="docTitle"></h1></div>
     <div class="docgrid">
-      <div class="viewer"><iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe></div>
+      <div class="viewer" id="viewerHost">${d.ext === 'pdf' ? '<div class="loading"><span class="spin"></span>A abrir o documento…</div>' : `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`}</div>
       <aside class="card" id="meta" aria-label="Ficha do documento"></aside>
     </div>
 
@@ -182,11 +199,21 @@ export default async function docView({ params, args, live }) {
           ${a.kind === 'excerpt' ? `<blockquote>“${esc(a.quote)}”</blockquote>` : '<span class="tag-ocr">Nota</span>'}
           ${a.note ? `<p>${a.kind === 'excerpt' ? '<b>Comentário:</b> ' : ''}${esc(a.note)}</p>` : ''}
           <div class="actions">${a.page ? `<span class="muted">Página ${a.page}</span>${d.paged ? `<button class="btn sm" data-gopage="${a.page}">Ir para a página</button>` : ''}` : ''}
-            ${a.kind === 'excerpt' ? `<button class="btn sm" data-copyann="${a.id}">Copiar com citação</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
+            ${a.kind === 'excerpt' ? `<button class="btn sm" data-copyann="${a.id}">Copiar com citação</button><button class="btn sm" data-clause="${a.id}">Guardar como cláusula</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
 
     ${arts.length ? `<section class="related"><div class="section-title"><h2>Artigos citados neste documento</h2><a href="#/artigos">Ver todos</a></div>
       <div class="card"><div class="chips">${arts.map((a) => `<a class="chip" href="#/library?artigo=${encodeURIComponent(a.codeKey + '~' + a.art)}" title="Documentos que citam este artigo">${esc(a.codeLabel)}, art. ${esc(a.art.toUpperCase())}.º${a.n > 1 ? ' (×' + a.n + ')' : ''}</a>`).join('')}</div>
       <p class="hint">Reconhecidos automaticamente a partir do texto; confirme sempre no documento.</p></div></section>` : ''}
+
+    <section class="related"><div class="section-title"><h2>Prazos deste documento</h2><a href="#/prazos">Ver todos os prazos</a></div>
+      <div class="card">${dls.length ? `<div class="list">${dls.map((x) => `<div class="item rowitem"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div><div class="m">${esc(fmtDate(x.date))} · ${esc(x.kind)}${x.done ? ' · concluído' : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div></div>`).join('')}</div>` : '<span class="muted">Nenhum prazo associado a este documento.</span>'}
+        <div class="actions" style="margin-top:12px"><button class="btn" id="addDl">Adicionar prazo</button></div></div></section>
+
+    ${settings.aiEnabled ? `<section class="related"><div class="section-title"><h2>Assistente (opcional)</h2><a href="#/manutencao">Definições</a></div>
+      <div class="card"><p class="hint">O assistente corre neste computador e lê o texto deste documento; nada sai daqui. As respostas podem ter erros: confirme sempre no documento.</p>
+        <div class="actions"><button class="btn" id="aiSum">Resumir este documento</button></div>
+        <div class="field" style="margin-top:14px"><label for="aiQ">Pergunta sobre este documento</label><input id="aiQ" maxlength="500" autocomplete="off" placeholder="Por exemplo: qual é o prazo previsto?"></div>
+        <button class="btn primary" id="aiAsk">Perguntar</button><div id="aiOut" aria-live="polite" style="margin-top:14px"></div></div></section>` : ''}
 
     <section class="related"><div class="section-title"><h2>Coleções</h2><a href="#/colecoes">Gerir coleções</a></div>
       <div class="card"><div class="chips" id="colChips">${d.collections.length ? d.collections.map((c) => `<span class="chip savedchip"><a href="#/library?collection=${c.id}">${esc(c.name)}</a><button type="button" class="chipx" data-rm="${c.id}" aria-label="Retirar da coleção ${esc(c.name)}">Retirar</button></span>`).join('') : '<span class="muted">Este documento não está em nenhuma coleção.</span>'}</div>
@@ -195,7 +222,7 @@ export default async function docView({ params, args, live }) {
     ${hasLinks ? `<section class="related"><div class="section-title"><h2>Ligações jurídicas</h2></div>
       ${links.cites.length ? `<h3 class="subh">Cita (na biblioteca)</h3><div class="list">${links.cites.map((r) => docLine(r)).join('')}</div>` : ''}
       ${links.citedBy.length ? `<h3 class="subh">Citado por</h3><div class="list">${links.citedBy.map((r) => docLine(r)).join('')}</div>` : ''}
-      ${links.external.length ? `<h3 class="subh">Outras referências citadas (não estão na biblioteca)</h3><div class="chips">${links.external.map((x) => `<span class="chip">${esc(x.label)}</span>`).join('')}</div><p class="hint">Reconhecidas automaticamente a partir do texto; confirme sempre no documento.</p>` : ''}</section>` : ''}
+      ${links.external.length ? `<h3 class="subh">Outras referências citadas (não estão na biblioteca)</h3><div class="chips">${links.external.map((x) => { const l = officialLinks(x)[0]; return l ? `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.label)}">${esc(x.label)}</a>` : `<span class="chip">${esc(x.label)}</span>`; }).join('')}</div><p class="hint">Reconhecidas automaticamente a partir do texto; confirme sempre no documento.</p>` : ''}</section>` : ''}
 
     ${sim.length ? `<section class="related"><div class="section-title"><h2>Documentos com texto semelhante</h2></div><div class="list">${sim.map((r) => docLine(r, `<div class="reason">termos em comum: ${esc(r.sharedTerms.join(', '))}</div>`)).join('')}</div></section>` : ''}
 
@@ -247,6 +274,45 @@ export default async function docView({ params, args, live }) {
       $('#histBody').innerHTML = h.length ? `<table class="docs"><thead><tr><th>Quando</th><th>Campo</th><th>Alteração</th></tr></thead><tbody>${h.map((x) => `<tr><td style="white-space:nowrap">${esc(fmtDateTime(x.at))}</td><td>${esc(x.field)}</td><td>${x.old ? `<s>${esc(x.old)}</s> → ` : ''}${esc(x.new)}</td></tr>`).join('')}</tbody></table>` : 'Sem alterações registadas.';
     } catch (err) { $('#histBody').textContent = err.message; }
   };
+
+  // visualizador de PDF próprio (se falhar, usa o do browser)
+  if (d.ext === 'pdf') {
+    mountPdfViewer($('#viewerHost'), {
+      url: `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}`, page: +params.page || +sessionStorage.getItem(`jx.pdf.${id}`) || 1, query: params.q || '',
+      annotations: ann, onHighlight: saveHighlight, onPage: (n) => sessionStorage.setItem(`jx.pdf.${id}`, n),
+    }).then((c) => { if (live()) viewerCtl = c; else c.destroy(); }).catch(() => {
+      if (live()) $('#viewerHost').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${pdfSrc(+params.page || 0)}"></iframe>`;
+    });
+  }
+  $('#addDl').onclick = async () => {
+    const v = await deadlineDialog({}, { docId: +id });
+    if (!v) return;
+    try { await api('/deadlines', jsonOpts('POST', v)); toast('Prazo guardado.'); refresh(); } catch (e) { toast(e.message, true); }
+  };
+  $$('[data-clause]').forEach((b) => (b.onclick = async () => {
+    const a = ann.find((x) => String(x.id) === b.dataset.clause);
+    const v = await dialog({ title: 'Guardar como cláusula', text: 'Fica no banco de cláusulas, para a reutilizar noutros documentos.', ok: 'Guardar cláusula',
+      fields: `<div class="field"><label for="cl_t">Nome</label><input id="cl_t" name="title" required maxlength="200" value="${esc(d.title.slice(0, 80))}"></div>
+        <div class="field"><label for="cl_c">Categoria (opcional)</label><input id="cl_c" name="category" maxlength="100"></div>
+        <div class="field"><label for="cl_b">Texto</label><textarea id="cl_b" name="body" rows="5">${esc(a.quote)}</textarea></div>` });
+    if (!v) return;
+    try { await api('/clauses', jsonOpts('POST', { ...v, sourceDocId: +id })); toast('Cláusula guardada.'); } catch (e) { toast(e.message, true); }
+  }));
+  const aiRun = async (body, btn) => {
+    const out = $('#aiOut');
+    btn.disabled = true;
+    out.innerHTML = '<span class="spin"></span>O assistente está a ler o documento… pode demorar um minuto.';
+    try {
+      const r = await api(`/documents/${id}/ai`, jsonOpts('POST', body));
+      out.innerHTML = `<div class="notice info"><b>Resposta do assistente (${esc(r.model)})</b> — gerada por inteligência artificial, confirme no documento.<p style="margin:8px 0 0;white-space:pre-wrap">${esc(r.answer)}</p>${r.truncated ? '<p class="hint">O documento é longo: o assistente leu o início e o fim.</p>' : ''}<button class="btn sm" id="aiCopy" style="margin-top:8px">Copiar resposta</button></div>`;
+      $('#aiCopy').onclick = async () => { try { await navigator.clipboard.writeText(r.answer); toast('Resposta copiada.'); } catch { toast('Não foi possível copiar automaticamente.', true); } };
+    } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+    btn.disabled = false;
+  };
+  if ($('#aiSum')) {
+    $('#aiSum').onclick = (e) => aiRun({ task: 'resumo' }, e.target);
+    $('#aiAsk').onclick = (e) => aiRun({ task: 'pergunta', question: $('#aiQ').value }, e.target);
+  }
 
   $('#addCol').onclick = async () => {
     const c = await collectionDialog('Este documento será adicionado à coleção.');

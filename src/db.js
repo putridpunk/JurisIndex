@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { norm, chunkPlain, textHash, ptVariants, topTerms, editDistance } from './util.js';
-import { analyzeLegal, findArticles } from './legal.js';
+import { analyzeLegal, findArticles, findCourt, findRelator } from './legal.js';
 
 export { norm };
 export const DATA_DIR = path.resolve(process.env.JURIS_DATA || 'data');
@@ -27,9 +27,38 @@ function openConn(file) {
   c.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   return c;
 }
+/** Sobe sempre que o esquema muda; ao atualizar uma biblioteca antiga, guarda-se antes uma cópia. */
+export const SCHEMA_VERSION = 5;
+const KEEP_PRE_MIGRATION = 3;
+
+function preMigrationBackup() {
+  if (!fs.existsSync(DB_FILE) || fs.statSync(DB_FILE).size === 0) return null;
+  let c;
+  try {
+    c = new DatabaseSync(DB_FILE, { readOnly: true });
+    const ver = c.prepare('PRAGMA user_version').get().user_version;
+    const hasDocs = !!c.prepare("SELECT 1 FROM sqlite_master WHERE name = 'documents'").get();
+    if (!hasDocs || ver >= SCHEMA_VERSION) return null;
+    const dir = path.join(DATA_DIR, '_antes-da-atualizacao');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, `jurisindex-v${ver}-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+    c.prepare('VACUUM INTO ?').run(out);
+    const old = fs.readdirSync(dir).filter((f) => f.endsWith('.db')).sort();
+    for (const f of old.slice(0, Math.max(0, old.length - KEEP_PRE_MIGRATION))) fs.rmSync(path.join(dir, f), { force: true });
+    return out;
+  } catch (e) {
+    console.error('Não foi possível guardar a cópia antes da atualização:', e.message);
+    return null;
+  } finally {
+    try { c?.close(); } catch { /* já fechada */ }
+  }
+}
+
 export function init() {
+  preMigrationBackup();
   conn = openConn(DB_FILE);
   migrate();
+  conn.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 export function closeDb() {
   conn.close();
@@ -83,6 +112,8 @@ CREATE TABLE IF NOT EXISTS documents (
   add('ocr_status', "TEXT NOT NULL DEFAULT ''");
   add('ocr_progress', "TEXT NOT NULL DEFAULT ''");
   add('derived_v', 'INTEGER NOT NULL DEFAULT 0');
+  add('tribunal', "TEXT NOT NULL DEFAULT ''");
+  add('relator', "TEXT NOT NULL DEFAULT ''");
 
   db.exec(`
 CREATE INDEX IF NOT EXISTS idx_doc_nature ON documents(nature);
@@ -178,9 +209,35 @@ CREATE TABLE IF NOT EXISTS doc_tf (
   PRIMARY KEY (doc_id, term)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_tf_term ON doc_tf(term);
+CREATE TABLE IF NOT EXISTS deadlines (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'prazo',
+  note TEXT NOT NULL DEFAULT '',
+  doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+  collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,
+  remind_days INTEGER NOT NULL DEFAULT 7,
+  done INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deadline_due ON deadlines(done, due_date);
+CREATE TABLE IF NOT EXISTS clauses (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '',
+  source_doc_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS vocab_pages USING fts5vocab(search_pages, 'row');
 CREATE VIRTUAL TABLE IF NOT EXISTS vocab_meta USING fts5vocab(search_meta, 'row');
 `);
+
+  const annCols = new Set(db.prepare('PRAGMA table_info(annotations)').all().map((c) => c.name));
+  if (!annCols.has('rects')) db.exec("ALTER TABLE annotations ADD COLUMN rects TEXT NOT NULL DEFAULT ''");
+  if (!annCols.has('color')) db.exec("ALTER TABLE annotations ADD COLUMN color TEXT NOT NULL DEFAULT ''");
 
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'fts'").get()) migrateFromV1();
 }
@@ -250,6 +307,7 @@ const publicRow = (r, t) => ({
   size: r.size, textLength: r.text_len, createdAt: r.created_at, updatedAt: r.updated_at,
   favorite: !!r.favorite, lastAccessedAt: r.last_accessed_at || '', deletedAt: r.deleted_at || '',
   paged: !!r.paged, pageCount: r.page_count, ocrStatus: r.ocr_status, ocrProgress: r.ocr_progress,
+  tribunal: r.tribunal || '', relator: r.relator || '',
   keywords: t.keywords, tags: t.tags, authors: t.authors,
 });
 const rowsToDocs = (rows) => {
@@ -293,7 +351,8 @@ function indexLegal(id, text) {
   db.prepare('DELETE FROM doc_tf WHERE doc_id = ?').run(id);
   const insT = db.prepare('INSERT OR IGNORE INTO doc_tf (doc_id, term, tf) VALUES (?,?,?)');
   for (const [t, c] of topTerms(text)) insT.run(id, t, c);
-  db.prepare('UPDATE documents SET derived_v = 1 WHERE id = ?').run(id);
+  const judged = /^(jurisprudencia|sentenca|despacho)/.test(norm(d.nature)) || /relator/i.test(text.slice(0, 4000));
+  db.prepare('UPDATE documents SET derived_v = 1, tribunal = ?, relator = ? WHERE id = ?').run(judged ? findCourt(text) : '', judged ? findRelator(text) : '', id);
 }
 
 function reindexMeta(id) {
@@ -431,7 +490,8 @@ export function purge(ids) {
       db.prepare('DELETE FROM documents WHERE id = ?').run(id);
       names.push(d.stored_name);
     }
-    return names;
+    // um ficheiro partilhado por outro documento (mesmo conteúdo) não pode ser apagado
+    return [...new Set(names)].filter((n) => !storedNameInUse(n));
   });
 }
 export const trashIds = () => db.prepare("SELECT id FROM documents WHERE deleted_at <> ''").all().map((r) => r.id);
@@ -446,7 +506,7 @@ export function getDocument(id) {
   if (!r) return null;
   const d = publicRow(r, termsOf([id]).get(id));
   d.notes = r.notes;
-  d.identifiers = db.prepare("SELECT type, label FROM refs WHERE doc_id = ? AND kind = 'id' ORDER BY rowid").all(id);
+  d.identifiers = db.prepare("SELECT type, key, label FROM refs WHERE doc_id = ? AND kind = 'id' ORDER BY rowid").all(id);
   d.collections = collectionsOfDoc(id);
   return d;
 }
@@ -526,6 +586,9 @@ export function search(p = {}) {
   if (p.natureIs) { where.push('d.nature = ? COLLATE NOCASE'); args.push(p.natureIs); }
   if (p.category) { where.push('d.category = ? COLLATE NOCASE'); args.push(p.category); }
   if (p.favorite) where.push('d.favorite = 1');
+  if (p.tribunalIs) { where.push('d.tribunal = ? COLLATE NOCASE'); args.push(p.tribunalIs); }
+  if (p.relatorIs) { where.push('d.relator = ? COLLATE NOCASE'); args.push(p.relatorIs); }
+  if (/^\d{4}$/.test(p.ano || '')) { where.push("d.doc_date <> '' AND substr(d.doc_date,1,4) = ?"); args.push(p.ano); }
   if (p.ocr === 'needed') where.push("d.ocr_status IN ('needed','failed')");
   if (p.ids) { where.push(`d.id IN (${placeholders(p.ids.length)})`); args.push(...p.ids); }
   if (p.collection) {
@@ -728,6 +791,7 @@ export function stats() {
     collections: listCollections().slice(0, 8),
     savedSearches: listSavedSearches().slice(0, 8),
     lastBackup: getSetting('lastBackup') || '',
+    deadlinesDue: dueSoon(),
   };
 }
 
@@ -740,6 +804,9 @@ export function facets() {
     authors: listTerms('author', '', 100),
     keywords: listTerms('keyword', '', 100),
     tags: listTerms('tag', '', 100),
+    tribunals: listTerms('tribunal', '', 100),
+    relators: listTerms('relator', '', 100),
+    years: db.prepare("SELECT substr(doc_date,1,4) AS value, count(*) AS n FROM documents WHERE deleted_at = '' AND doc_date <> '' GROUP BY value ORDER BY value DESC").all(),
   };
 }
 
@@ -748,8 +815,8 @@ export function listTerms(kind, q = '', limit = 0, order = 'count') {
   const lim = limit > 0 ? limit : -1;
   const nq = norm(q);
   const orderBy = order === 'alpha' ? 'value COLLATE NOCASE' : 'n DESC, value COLLATE NOCASE';
-  if (kind === 'category' || kind === 'nature') {
-    const c = kind === 'category' ? 'category' : 'nature';
+  if (['category', 'nature', 'tribunal', 'relator'].includes(kind)) {
+    const c = kind;
     return db
       .prepare(`SELECT min(${c}) AS value, count(*) AS n FROM documents WHERE deleted_at = '' AND ${c} <> '' ${nq ? `AND instr(lower(${c}), ?) > 0` : ''} GROUP BY ${c} COLLATE NOCASE ORDER BY ${orderBy} LIMIT ?`)
       .all(...(nq ? [nq] : []), lim)
@@ -809,7 +876,7 @@ export function links(id) {
     `SELECT DISTINCT d.* FROM refs c JOIN refs i ON i.kind = 'id' AND i.key = c.key AND i.doc_id = ?
      JOIN documents d ON d.id = c.doc_id AND d.deleted_at = '' WHERE c.kind = 'cite' AND c.doc_id <> ? LIMIT ?`).all(id, id, lim));
   const external = db.prepare(
-    `SELECT c.type, c.label FROM refs c WHERE c.kind = 'cite' AND c.doc_id = ? AND NOT EXISTS (
+    `SELECT c.type, c.key, c.label FROM refs c WHERE c.kind = 'cite' AND c.doc_id = ? AND NOT EXISTS (
        SELECT 1 FROM refs i JOIN documents d ON d.id = i.doc_id AND d.deleted_at = '' WHERE i.kind = 'id' AND i.key = c.key)
      ORDER BY c.rowid LIMIT 25`).all(id);
   return { cites, citedBy, external };
@@ -970,7 +1037,16 @@ export function rebuildMetaIndex() {
 
 /* ---------- excertos e notas de página ---------- */
 export const listAnnotations = (docId) =>
-  db.prepare('SELECT id, kind, page, quote, note, created_at AS createdAt FROM annotations WHERE doc_id = ? ORDER BY kind DESC, page, id').all(docId);
+  db.prepare('SELECT id, kind, page, quote, note, rects, color, created_at AS createdAt FROM annotations WHERE doc_id = ? ORDER BY kind DESC, page, id').all(docId)
+    .map((a) => ({ ...a, rects: a.rects ? JSON.parse(a.rects) : [] }));
+
+const HIGHLIGHT_COLORS = new Set(['amarelo', 'verde', 'azul', 'rosa']);
+/** Zonas realçadas: lista de [x, y, largura, altura] em fração (0 a 1) do tamanho da página. */
+function cleanRects(v) {
+  if (!Array.isArray(v)) return '';
+  const r = v.slice(0, 80).filter((x) => Array.isArray(x) && x.length === 4 && x.every((n) => Number.isFinite(n) && n >= 0 && n <= 1.5)).map((x) => x.map((n) => Math.round(n * 1e5) / 1e5));
+  return r.length ? JSON.stringify(r) : '';
+}
 
 export function addAnnotation(docId, a) {
   const kind = a.kind === 'note' ? 'note' : 'excerpt';
@@ -978,8 +1054,8 @@ export function addAnnotation(docId, a) {
   const note = String(a.note ?? '').trim().slice(0, 4000);
   if (kind === 'excerpt' && !quote) throw new Error('Cole ou escreva o excerto a guardar.');
   if (kind === 'note' && !note) throw new Error('Escreva a nota.');
-  return Number(db.prepare('INSERT INTO annotations (doc_id, kind, page, quote, note, created_at) VALUES (?,?,?,?,?,?)')
-    .run(docId, kind, Math.max(0, parseInt(a.page) || 0), quote, note, now()).lastInsertRowid);
+  return Number(db.prepare('INSERT INTO annotations (doc_id, kind, page, quote, note, rects, color, created_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(docId, kind, Math.max(0, parseInt(a.page) || 0), quote, note, cleanRects(a.rects), HIGHLIGHT_COLORS.has(a.color) ? a.color : '', now()).lastInsertRowid);
 }
 export function updateAnnotation(id, a) {
   return Number(db.prepare('UPDATE annotations SET page = ?, quote = ?, note = ? WHERE id = ?')
@@ -1074,5 +1150,95 @@ export function maintain({ vacuum = false } = {}) {
   const after = dbInfo();
   return { ms: Date.now() - t0, beforeBytes: before.bytes, afterBytes: after.bytes };
 }
+
+
+/* ---------- ficheiros partilhados entre documentos (mesmo conteúdo, uma só cópia no disco) ---------- */
+export const storedNameInUse = (name) => !!db.prepare('SELECT 1 FROM documents WHERE stored_name = ? LIMIT 1').get(name);
+export function storedForHash(sha, ext) {
+  return db.prepare('SELECT stored_name FROM documents WHERE sha256 = ? AND stored_name LIKE ? LIMIT 1').get(sha, '%.' + ext)?.stored_name ?? null;
+}
+/** Junta ficheiros repetidos: documentos com o mesmo conteúdo passam a apontar para uma só cópia. Devolve os nomes a apagar. */
+export function dedupeStoredFiles() {
+  return tx(() => {
+    const groups = db.prepare('SELECT sha256 FROM documents GROUP BY sha256 HAVING count(DISTINCT stored_name) > 1').all();
+    const remove = [];
+    for (const { sha256 } of groups) {
+      const rows = db.prepare('SELECT id, stored_name, ext, size FROM documents WHERE sha256 = ? ORDER BY id').all(sha256);
+      const keep = rows[0];
+      for (const r of rows.slice(1)) {
+        if (r.stored_name === keep.stored_name || r.ext !== keep.ext) continue;
+        db.prepare('UPDATE documents SET stored_name = ? WHERE id = ?').run(keep.stored_name, r.id);
+        remove.push({ name: r.stored_name, size: r.size });
+      }
+    }
+    return remove.filter((r) => !storedNameInUse(r.name));
+  });
+}
+
+/* ---------- prazos e lembretes ---------- */
+export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'outro'];
+const todayLocal = () => new Date().toLocaleDateString('sv-SE');
+const DEADLINE_SQL = `SELECT dl.*, d.title AS doc_title, c.name AS collection_name FROM deadlines dl
+  LEFT JOIN documents d ON d.id = dl.doc_id LEFT JOIN collections c ON c.id = dl.collection_id`;
+const deadlineRow = (r) => ({ id: r.id, title: r.title, date: r.due_date, kind: r.kind, note: r.note, docId: r.doc_id, docTitle: r.doc_title || '',
+  collectionId: r.collection_id, collectionName: r.collection_name || '', remindDays: r.remind_days, done: !!r.done });
+
+export function listDeadlines({ done, docId, collectionId } = {}) {
+  const where = [], args = [];
+  if (done !== undefined && done !== null) { where.push('dl.done = ?'); args.push(done ? 1 : 0); }
+  if (docId) { where.push('dl.doc_id = ?'); args.push(Number(docId)); }
+  if (collectionId) { where.push('dl.collection_id = ?'); args.push(Number(collectionId)); }
+  return db.prepare(`${DEADLINE_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY dl.done, dl.due_date, dl.id`).all(...args).map(deadlineRow);
+}
+function cleanDeadline(d) {
+  const title = String(d.title ?? '').trim().slice(0, 200);
+  const date = String(d.date ?? '');
+  if (!title) throw new Error('Indique o que é o prazo.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date))) throw new Error('Indique uma data válida.');
+  return { title, date, kind: DEADLINE_KINDS.includes(d.kind) ? d.kind : 'prazo', note: String(d.note ?? '').trim().slice(0, 2000),
+    docId: Number(d.docId) || null, collectionId: Number(d.collectionId) || null, remind: Math.min(60, Math.max(0, parseInt(d.remindDays) || 0)) };
+}
+export function addDeadline(d) {
+  const c = cleanDeadline(d);
+  return Number(db.prepare('INSERT INTO deadlines (title, due_date, kind, note, doc_id, collection_id, remind_days, created_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(c.title, c.date, c.kind, c.note, c.docId, c.collectionId, c.remind, now()).lastInsertRowid);
+}
+export function updateDeadline(id, d) {
+  const c = cleanDeadline(d);
+  return Number(db.prepare('UPDATE deadlines SET title=?, due_date=?, kind=?, note=?, doc_id=?, collection_id=?, remind_days=? WHERE id=?')
+    .run(c.title, c.date, c.kind, c.note, c.docId, c.collectionId, c.remind, id).changes);
+}
+export const setDeadlineDone = (id, v) => Number(db.prepare('UPDATE deadlines SET done = ? WHERE id = ?').run(v ? 1 : 0, id).changes);
+export const deleteDeadline = (id) => Number(db.prepare('DELETE FROM deadlines WHERE id = ?').run(id).changes);
+/** Prazos por cumprir que já terminaram ou que estão dentro da janela de aviso. */
+export function dueSoon() {
+  const t = todayLocal();
+  return db.prepare(`${DEADLINE_SQL} WHERE dl.done = 0 AND date(dl.due_date, '-' || dl.remind_days || ' days') <= ? ORDER BY dl.due_date LIMIT 20`).all(t)
+    .map((r) => ({ ...deadlineRow(r), overdue: r.due_date < t, today: r.due_date === t }));
+}
+
+/* ---------- banco de cláusulas e modelos ---------- */
+const clauseRow = (r) => ({ id: r.id, title: r.title, body: r.body, category: r.category, sourceDocId: r.source_doc_id, sourceTitle: r.source_title || '', createdAt: r.created_at, updatedAt: r.updated_at });
+const CLAUSE_SQL = 'SELECT c.*, d.title AS source_title FROM clauses c LEFT JOIN documents d ON d.id = c.source_doc_id';
+export function listClauses(q = '') {
+  const rows = db.prepare(`${CLAUSE_SQL} ORDER BY c.title COLLATE NOCASE`).all().map(clauseRow);
+  const nq = norm(q);
+  return nq ? rows.filter((r) => norm(`${r.title} ${r.body} ${r.category}`).includes(nq)) : rows;
+}
+function cleanClause(c) {
+  const title = String(c.title ?? '').trim().slice(0, 200), body = String(c.body ?? '').trim().slice(0, 20000);
+  if (!title) throw new Error('Dê um nome à cláusula.');
+  if (!body) throw new Error('Escreva ou cole o texto da cláusula.');
+  return { title, body, category: String(c.category ?? '').trim().slice(0, 100), source: Number(c.sourceDocId) || null };
+}
+export function addClause(c) {
+  const v = cleanClause(c);
+  return Number(db.prepare('INSERT INTO clauses (title, body, category, source_doc_id, created_at, updated_at) VALUES (?,?,?,?,?,?)').run(v.title, v.body, v.category, v.source, now(), now()).lastInsertRowid);
+}
+export function updateClause(id, c) {
+  const v = cleanClause(c);
+  return Number(db.prepare('UPDATE clauses SET title=?, body=?, category=?, source_doc_id=?, updated_at=? WHERE id=?').run(v.title, v.body, v.category, v.source, now(), id).changes);
+}
+export const deleteClause = (id) => Number(db.prepare('DELETE FROM clauses WHERE id = ?').run(id).changes);
 
 init();

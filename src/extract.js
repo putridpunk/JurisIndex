@@ -6,6 +6,7 @@ import WordExtractor from 'word-extractor';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { chunkPlain } from './util.js';
 import { htmlToText, rtfToText, parseEml } from './textconv.js';
+import { parseMsg } from './msg.js';
 
 export const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'bmp'];
 const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp' };
@@ -19,9 +20,10 @@ export const TYPES = {
   html: { mime: 'text/html; charset=utf-8', label: 'Página web' },
   htm: { mime: 'text/html; charset=utf-8', label: 'Página web' },
   eml: { mime: 'message/rfc822', label: 'E-mail' },
+  msg: { mime: 'application/vnd.ms-outlook', label: 'E-mail do Outlook' },
   ...Object.fromEntries(IMAGE_EXTS.map((e) => [e, { mime: IMG_MIME[e], label: 'Imagem' }])),
 };
-export const SUPPORTED_LIST = 'PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mail (EML) ou imagem (JPG, PNG, WEBP, BMP)';
+export const SUPPORTED_LIST = 'PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mail (EML ou MSG) ou imagem (JPG, PNG, WEBP, BMP)';
 
 export const MAX_CONTENT_CHARS = 8_000_000;
 export const MAX_PDF_PAGES = 3000;            // páginas indexadas por PDF (o resto é ignorado com aviso)
@@ -69,7 +71,7 @@ export async function validateFile(filePath, originalName) {
   const bad = () => new FileError(`O conteúdo do ficheiro não corresponde ao formato .${ext} (ficheiro corrompido ou renomeado).`);
   const starts = (...bytes) => head.subarray(0, bytes.length).equals(Buffer.from(bytes));
   if (ext === 'pdf' && !head.subarray(0, 1024).includes('%PDF-')) throw bad();
-  if (ext === 'doc' && !starts(0xd0, 0xcf, 0x11, 0xe0)) throw bad();
+  if ((ext === 'doc' || ext === 'msg') && !starts(0xd0, 0xcf, 0x11, 0xe0)) throw bad();
   if (ext === 'docx' || ext === 'odt') {
     if (!starts(0x50, 0x4b, 0x03, 0x04)) throw bad();
     if (size > MAX_ZIP_FILE_BYTES) throw new FileError('O ficheiro é demasiado grande (máximo 250 MB para este formato).');
@@ -162,6 +164,7 @@ export async function extractText(filePath, ext) {
   let pages = [];
   let paged = false;
   let ocrOnly = false;
+  let attachments = [];
   try {
     if (ext === 'pdf') {
       const data = await parsePdf(filePath);
@@ -207,11 +210,16 @@ export async function extractText(filePath, ext) {
       } else if (ext === 'html' || ext === 'htm') {
         const h = htmlToText(await readTextFile(filePath, warnings));
         text = h.text; info.title = h.title; info.author = h.author; info.created = h.date;
-      } else if (ext === 'eml') {
-        const m = parseEml(decodeText(await fs.readFile(filePath)));
+      } else if (ext === 'eml' || ext === 'msg') {
+        const m = ext === 'eml' ? parseEml(decodeText(await fs.readFile(filePath))) : parseMsg(await fs.readFile(filePath));
         text = [m.subject && `Assunto: ${m.subject}`, m.from && `De: ${m.from}`, m.to && `Para: ${m.to}`, m.date && `Data: ${m.date}`, '', m.text].filter((x) => x !== undefined).join('\n');
         info.title = m.subject; info.author = m.from; info.created = m.date;
-        warnings.push('Os anexos do e-mail não são guardados; apenas o texto da mensagem.');
+        // os anexos de tipos suportados passam a documentos separados (máximo 20, até 25 MB cada)
+        attachments = (m.attachments || []).filter((a) => a.buffer?.length && a.buffer.length <= 25 * 1024 * 1024 && TYPES[(a.name.split('.').pop() || '').toLowerCase()]
+          && !['eml', 'msg'].includes((a.name.split('.').pop() || '').toLowerCase())).slice(0, 20);
+        const skipped = (m.attachments || []).length - attachments.length;
+        if (attachments.length) warnings.push(`O e-mail tem ${attachments.length} anexo(s) de tipos suportados, que serão adicionados como documentos separados.`);
+        if (skipped > 0) warnings.push(`${skipped} anexo(s) de tipos não suportados (ou muito grandes) não foram guardados.`);
       } else {
         text = await readTextFile(filePath, warnings);
       }
@@ -236,7 +244,7 @@ export async function extractText(filePath, ext) {
   } else if (needsOcr) {
     warnings.push('Este PDF tem muito pouco texto por página (possivelmente digitalizado). O OCR pode melhorar a pesquisa.');
   }
-  return { text, pages, paged, info, warnings, needsOcr };
+  return { text, pages, paged, info, warnings, needsOcr, attachments };
 }
 
 /** HTML seguro para pré-visualização de DOCX. */

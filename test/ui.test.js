@@ -1,0 +1,71 @@
+/**
+ * Testes automáticos da interface: abre cada página num browser real, verifica que não há erros
+ * e corre o axe-core (acessibilidade). Se não houver Edge ou Chrome instalados, os testes são ignorados.
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+process.env.JURIS_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'juris-ui-'));
+const DATA = process.env.JURIS_DATA;
+const require = createRequire(import.meta.url);
+
+const BROWSERS = [
+  process.env.JURIS_BROWSER,
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+].filter(Boolean);
+const exe = BROWSERS.find((p) => fs.existsSync(p));
+const skip = exe ? false : 'Nenhum browser (Edge ou Chrome) encontrado.';
+
+const { app } = await import('../src/server.js');
+const { closePools } = await import('../src/pool.js');
+let server, base, browser, ctx, axeSource;
+
+before(async () => {
+  await new Promise((r) => { server = app.listen(0, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; r(); }); });
+  if (skip) return;
+  const { chromium } = require('playwright-core');
+  axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  browser = await chromium.launch({ executablePath: exe, headless: true });
+  ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'pt-PT' });
+  // documento de exemplo, prazo e cláusula, para as páginas terem conteúdo
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('Acórdão do Tribunal da Relação de Lisboa.\nRelator: Ana Costa.\nO arrendatário deve pagar a renda mensal.', 'utf8')]), 'acordao.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const send = (m, url, body) => fetch(base + url, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await send('POST', '/api/documents', { uploadId: u.uploadId, ...u.suggestions, title: 'Acórdão de teste', tags: ['urgente'] });
+  await send('POST', '/api/deadlines', { title: 'Contestação', date: '2030-01-15', kind: 'prazo' });
+  await send('POST', '/api/clauses', { title: 'Cláusula penal', body: 'Em caso de atraso, é devida uma indemnização.' });
+  await send('PUT', '/api/settings', { tutorialDone: true });
+});
+after(async () => {
+  await browser?.close();
+  server.close(); server.closeAllConnections?.(); await closePools();
+  try { fs.rmSync(DATA, { recursive: true, force: true }); } catch { /* Windows pode manter a base de dados aberta */ }
+});
+
+const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
+
+for (const route of ROUTES) {
+  test(`interface: ${route} abre sem erros e sem falhas graves de acessibilidade`, { skip, timeout: 60000 }, async () => {
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text())) errors.push(m.text()); });
+    await page.goto(`${base}/#${route}`);
+    await page.waitForSelector('#view h1, #view h2, #view .card', { timeout: 15000 });
+    await page.waitForTimeout(700);
+    assert.deepEqual(errors, [], 'erros na consola');
+    await page.addScriptTag({ content: axeSource });
+    const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
+    const bad = res.violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+    assert.deepEqual(bad.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), [], 'acessibilidade');
+    await page.close();
+  });
+}

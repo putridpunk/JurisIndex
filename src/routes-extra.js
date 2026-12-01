@@ -8,7 +8,7 @@ import * as store from './db.js';
 import { TMP_DIR, DATA_DIR } from './db.js';
 import { FileError } from './extract.js';
 import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, getOcrLangs } from './jobs.js';
-import { OCR_LANGS } from './ocr.js';
+import { availableLangs } from './ocr.js';
 import { fetchPage, snapshotHtml, fileNameFor } from './capture.js';
 import { htmlToText } from './textconv.js';
 import { lookupDoi } from './lookup.js';
@@ -19,6 +19,8 @@ import { watchStatus } from './watch.js';
 import { recentLogs, logFile } from './log.js';
 import { STYLES } from '../public/cite.js';
 import { ptError } from './util.js';
+import { mountExtra2 } from './routes-extra2.js';
+import { localUrl } from './ai.js';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0'; } })();
 const flag = (k) => store.getSetting(k) === '1';
@@ -50,12 +52,27 @@ export function mountExtra(app, c) {
 
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
-    res.json({ onlineLookup: flag('onlineLookup'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: OCR_LANGS, autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
+    res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '',
+      tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
     if ('tutorialDone' in req.body) store.setSetting('tutorialDone', req.body.tutorialDone ? '1' : '0');
+    if ('onlineUpdates' in req.body) store.setSetting('onlineUpdates', req.body.onlineUpdates ? '1' : '0');
+    if ('aiEnabled' in req.body) store.setSetting('aiEnabled', req.body.aiEnabled ? '1' : '0');
+    if ('aiModel' in req.body) store.setSetting('aiModel', String(req.body.aiModel).trim().slice(0, 100));
+    if ('aiUrl' in req.body) {
+      const u = String(req.body.aiUrl).trim();
+      if (u) tryMsg(() => localUrl(u)); // só endereços do próprio computador
+      store.setSetting('aiUrl', u);
+    }
+    if (req.body.tagColors && typeof req.body.tagColors === 'object') {
+      const ok = new Set(['azul', 'verde', 'vermelho', 'laranja', 'roxo', 'cinza', 'castanho', 'rosa']);
+      const clean = {};
+      for (const [k, v] of Object.entries(req.body.tagColors).slice(0, 500)) if (ok.has(v)) clean[String(k).slice(0, 100)] = v;
+      store.setSetting('tagColors', JSON.stringify(clean));
+    }
     if (Array.isArray(req.body.ocrLangs)) {
-      const l = req.body.ocrLangs.filter((x) => OCR_LANGS[x]);
+      const l = req.body.ocrLangs.filter((x) => availableLangs()[x]);
       if (!l.length) throw httpErr(400, 'Escolha pelo menos um idioma para o OCR.');
       store.setSetting('ocrLangs', JSON.stringify(l));
     }
@@ -74,7 +91,7 @@ export function mountExtra(app, c) {
     const id = idParam(req);
     const row = store.getRow(id);
     if (!row) throw httpErr(404, 'Documento não encontrado.');
-    const langs = Array.isArray(req.body?.langs) ? req.body.langs.filter((l) => OCR_LANGS[l]) : [];
+    const langs = Array.isArray(req.body?.langs) ? req.body.langs.filter((l) => availableLangs()[l]) : [];
     if (!enqueueOcr(id, langs)) throw httpErr(400, 'O OCR só se aplica a PDF e imagens.');
     res.json({ queued: true });
   });
@@ -177,4 +194,5 @@ export function mountExtra(app, c) {
     if (isMain) setTimeout(() => process.exit(0), 300);
   });
   void activity;
+  mountExtra2(app, c);
 }

@@ -3,7 +3,7 @@ import * as store from './db.js';
 import { FILES_DIR } from './db.js';
 import { ocrPool, extractPool } from './pool.js';
 import { IMAGE_EXTS } from './extract.js';
-import { OCR_LANGS } from './ocr.js';
+import { availableLangs } from './ocr.js';
 
 /* ---------- fila de OCR (em segundo plano; vários documentos em paralelo se o computador permitir) ---------- */
 const queue = [];
@@ -13,7 +13,7 @@ let active = 0;
 export function getOcrLangs() {
   try {
     const l = JSON.parse(store.getSetting('ocrLangs') || '["por"]');
-    const ok = l.filter((x) => OCR_LANGS[x]);
+    const ok = l.filter((x) => availableLangs()[x]);
     return ok.length ? ok : ['por'];
   } catch {
     return ['por'];
@@ -102,4 +102,15 @@ export function startBackground() {
   };
   setTimeout(weekly, 60_000).unref();
   setInterval(weekly, 12 * 3600_000).unref();
+  // verificação de integridade rápida uma vez por semana (resultado visível no painel)
+  const integrity = async () => {
+    try {
+      const last = JSON.parse(store.getSetting('lastIntegrity') || 'null');
+      if (last && Date.now() - new Date(last.at) < 7 * 864e5) return;
+      const { checkIntegrity } = await import('./integrity.js');
+      await checkIntegrity({ deep: false });
+    } catch (e) { console.error('Verificação de integridade falhou:', e.message); }
+  };
+  setTimeout(integrity, 120_000).unref();
+  setInterval(integrity, 12 * 3600_000).unref();
 }

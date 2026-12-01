@@ -133,3 +133,39 @@ export function findArticles(text) {
   }
   return [...found.values()].slice(0, 200);
 }
+
+
+/* ---------- tribunal e relator (acórdãos e sentenças) ---------- */
+const COURT_RES = [
+  [/supremo tribunal de justi[cç]a/i, () => 'Supremo Tribunal de Justiça'],
+  [/supremo tribunal administrativo/i, () => 'Supremo Tribunal Administrativo'],
+  [/tribunal constitucional/i, () => 'Tribunal Constitucional'],
+  [/tribunal da rela[cç][aã]o d[eo] (lisboa|porto|coimbra|guimar[aã]es|[eé]vora)/i, (m) => 'Tribunal da Relação de ' + cap(m[1])],
+  [/tribunal central administrativo (sul|norte)/i, (m) => 'Tribunal Central Administrativo ' + cap(m[1])],
+  [/tribunal de justi[cç]a da uni[aã]o europeia/i, () => 'Tribunal de Justiça da União Europeia'],
+  [/tribunal europeu dos direitos (humanos|do homem)/i, () => 'Tribunal Europeu dos Direitos Humanos'],
+  [/tribunal de contas/i, () => 'Tribunal de Contas'],
+  [/tribunal judicial da comarca d[eao]s? ([A-ZÀ-Ý][\p{L}-]+(?: [A-ZÀ-Ý][\p{L}-]+){0,2})/iu, (m) => 'Tribunal Judicial da Comarca de ' + m[1]],
+  [/tribunal administrativo e fiscal d[eo] ([A-ZÀ-Ý][\p{L}-]+(?: [A-ZÀ-Ý][\p{L}-]+){0,2})/iu, (m) => 'Tribunal Administrativo e Fiscal de ' + m[1]],
+];
+const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+
+export function findCourt(text) {
+  const head = text.slice(0, 3500);
+  for (const [re, fmt] of COURT_RES) {
+    const m = re.exec(head);
+    if (m) return fmt(m);
+  }
+  return '';
+}
+
+export function findRelator(text) {
+  const m = /Relator(?:a)?\s*[:\-–]\s*([^\n]{3,90})/i.exec(text.slice(0, 4000));
+  if (!m) return '';
+  return m[1]
+    .replace(/^(?:(?:Exm[oa]\.?|Senhor[a]?|Sr\.?a?|Dr\.?a?|Prof\.?|Conselheir[oa]|Juiz(?:a)?|Desembargador[a]?|Doutor[a]?)\s+)+/i, '')
+    .replace(/[,;(].*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}

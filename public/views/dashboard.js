@@ -1,15 +1,19 @@
-import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember } from '../core.js';
+import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember, getSettings } from '../core.js';
 import { docList } from '../components.js';
 
 const DAY = 864e5;
 
 export default async function dashboard({ live }) {
   loading();
-  const [s, f, hist] = await Promise.all([api('/stats'), getFacets(true), api('/history')]);
+  const [s, f, hist, due, set] = await Promise.all([api('/stats'), getFacets(true), api('/history'), api('/deadlines/due').catch(() => []), getSettings().catch(() => ({}))]);
+  let upd = null;
+  if (set.onlineUpdates && !sessionStorage.getItem('jx.updchk')) { sessionStorage.setItem('jx.updchk', '1'); upd = await api('/update/check').catch(() => null); }
   if (!live()) return;
   const toReview = (f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
   const backupOld = !s.lastBackup || Date.now() - new Date(s.lastBackup) > 30 * DAY;
   const notices = [
+    due.length ? `<div class="notice ${due.some((x) => x.overdue) ? 'err' : 'warn'}"><b>${plural(due.length, 'prazo a precisar de atenção', 'prazos a precisar de atenção')}:</b> ${due.slice(0, 3).map((x) => `${esc(x.title)} (${x.overdue ? 'terminou a ' : x.today ? 'termina hoje, ' : 'até '}${esc(fmtDate(x.date))})`).join('; ')}${due.length > 3 ? '…' : ''} <a class="btn sm" href="#/prazos">Ver prazos</a></div>` : '',
+    upd?.newer ? `<div class="notice info">Está disponível a versão <b>${esc(upd.latest)}</b> do JurisIndex. ${upd.pageUrl ? `<a href="${esc(upd.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a>` : ''}</div>` : '',
     s.total && backupOld ? `<div class="notice warn"><b>${s.lastBackup ? 'A última cópia de segurança tem mais de 30 dias.' : 'Ainda não fez nenhuma cópia de segurança.'}</b> Uma cópia protege a sua biblioteca se o computador avariar. <a class="btn sm" href="#/manutencao">Fazer cópia agora</a></div>` : '',
     toReview ? `<div class="notice info">Tem ${plural(toReview, 'documento', 'documentos')} marcados “Por rever”. <a class="btn sm" href="#/rever">Rever um a um</a></div>` : '',
     s.ocrActive ? `<div class="notice info">A ler o texto de ${plural(s.ocrActive, 'documento digitalizado', 'documentos digitalizados')} (OCR) em segundo plano. Pode continuar a trabalhar. <a href="#/library?ocr=needed">Ver</a></div>` : '',

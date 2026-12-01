@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import * as store from './db.js';
-import { FILES_DIR } from './db.js';
+import { FILES_DIR, TMP_DIR } from './db.js';
 import { validateFile, FileError } from './extract.js';
 import { extractPool } from './pool.js';
 import { suggestMetadata } from './suggest.js';
@@ -16,6 +16,23 @@ export const sha256File = (p) =>
   });
 
 export const rmFile = (p) => fsp.rm(p, { force: true }).catch(() => {});
+
+/**
+ * Coloca um ficheiro no armazenamento. Se já existir outro documento com exatamente o mesmo conteúdo, reutiliza essa
+ * cópia (e deita fora a nova), para não gastar espaço duas vezes.
+ */
+export async function placeFile(src, sha, ext, { copy = false } = {}) {
+  const existing = store.storedForHash(sha, ext);
+  if (existing && fs.existsSync(path.join(FILES_DIR, existing))) {
+    if (!copy) await rmFile(src);
+    return { storedName: existing, reused: true };
+  }
+  const storedName = `${crypto.randomUUID()}.${ext}`;
+  const dest = path.join(FILES_DIR, storedName);
+  if (copy) await fsp.copyFile(src, dest);
+  else await fsp.rename(src, dest);
+  return { storedName, reused: false };
+}
 export const DATE_RE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
 /** Valida o ficheiro, extrai o texto (numa worker thread) e sugere os metadados. */
@@ -51,21 +68,27 @@ export async function importPath(filePath, fileName, rel, opts) {
       tags: opts.tag ? [opts.tag] : [],
       category: opts.folderCategory ? folder : '',
     });
-    const storedName = `${crypto.randomUUID()}.${ext}`;
+    const { storedName, reused } = await placeFile(filePath, sha, ext, { copy: opts.copy });
     const dest = path.join(FILES_DIR, storedName);
-    if (opts.copy) await fsp.copyFile(filePath, dest);
-    else await fsp.rename(filePath, dest);
     const wantOcr = x.needsOcr && opts.ocr;
     let id;
     try {
       const size = (await fsp.stat(dest)).size;
       id = store.createDocument(meta, { fileName, storedName, ext, mime, size, sha256: sha, paged: x.paged, ocrStatus: x.needsOcr ? (wantOcr ? 'pending' : 'needed') : '' }, x.pages);
     } catch (e) {
-      await rmFile(dest);
+      if (!reused) await rmFile(dest);
       throw e;
     }
     if (wantOcr) enqueueOcr(id);
-    return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr };
+    // anexos de e-mails: cada um passa a documento separado, com os mesmos critérios da importação
+    let attached = 0;
+    for (const a of x.attachments || []) {
+      const tmp = path.join(TMP_DIR, crypto.randomBytes(16).toString('hex'));
+      await fsp.writeFile(tmp, a.buffer);
+      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, copy: false, tag: opts.tag });
+      if (r.status === 'imported') attached++;
+    }
+    return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached };
   } catch (e) {
     if (!opts.copy) await rmFile(filePath);
     if (!(e instanceof FileError)) console.error(e);

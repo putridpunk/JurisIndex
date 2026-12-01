@@ -10,11 +10,12 @@ import { ptError } from './util.js';
 import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
 import { NATURES, suggestMetadata } from './suggest.js';
-import { analyzeFile, importPath, sha256File, rmFile, DATE_RE } from './ingest.js';
+import { analyzeFile, importPath, sha256File, rmFile, placeFile, DATE_RE } from './ingest.js';
 import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll, startBackground } from './jobs.js';
 import { streamBackup, restoreBackup, startAutoBackup } from './backup.js';
 import { getWatchConfig, setWatchConfig, scanOnce, watchStatus, startWatcher } from './watch.js';
 import { toBibtex, toRis, toCsv } from './export.js';
+import { lastIntegrity } from './integrity.js';
 import { mountExtra } from './routes-extra.js';
 import { installLogging, log } from './log.js';
 import fsSync from 'node:fs';
@@ -93,13 +94,13 @@ app.get('/api/stats', (req, res) => {
   let inc = null;
   try { inc = JSON.parse(store.getSetting('lastIncrementalBackup') || 'null'); } catch { /* sem registo */ }
   const dates = [st.lastBackup, inc?.ok ? inc.at : ''].filter(Boolean).sort();
-  res.json({ ...st, lastBackup: dates.at(-1) || '', ocrQueue: ocrQueueLength() });
+  res.json({ ...st, lastBackup: dates.at(-1) || '', ocrQueue: ocrQueueLength(), integrity: lastIntegrity() });
 });
 app.get('/api/facets', (req, res) => res.json({ ...store.facets(), suggestedNatures: NATURES }));
 
 app.get('/api/terms', (req, res) => {
   const kind = String(req.query.kind);
-  if (!['keyword', 'tag', 'author', 'category', 'nature'].includes(kind)) throw httpErr(400, 'Tipo inválido.');
+  if (!['keyword', 'tag', 'author', 'category', 'nature', 'tribunal', 'relator'].includes(kind)) throw httpErr(400, 'Tipo inválido.');
   res.json(store.listTerms(kind, String(req.query.q ?? '').slice(0, 100), Math.min(Number(req.query.limit) || 0, 500), req.query.order === 'alpha' ? 'alpha' : 'count'));
 });
 
@@ -111,6 +112,7 @@ function searchParams(q) {
     description: str('description'), nature: str('nature'), content: str('content'),
     natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
     keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1',
+    tribunalIs: str('tribunalIs'), relatorIs: str('relatorIs'), ano: /^\d{4}$/.test(str('ano')) ? str('ano') : '',
     collection: /^\d+$/.test(str('collection')) ? str('collection') : '', ocr: str('ocr'),
     artigo: str('artigo'), cursor: str('cursor'), cdir: str('cdir') === 'prev' ? 'prev' : 'next', idsOnly: str('idsOnly') === '1', unlimited: str('idsOnly') === '1',
     from: rawDate('from'), to: rawDate('to'),
@@ -130,16 +132,32 @@ async function processUpload(f, fileName) {
   try {
     const a = await analyzeFile(f.path, fileName);
     await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr }));
-    return {
+    const item = {
       uploadId: f.filename, fileName, ext: a.ext, size: f.size, warnings: a.warnings,
       textLength: a.text.length, pages: a.info.pages, needsOcr: a.needsOcr,
       duplicate: store.findByHash(a.sha), suggestions: a.suggestions,
     };
+    Object.defineProperty(item, '_attachments', { value: a.attachments || [], enumerable: false });
+    return item;
   } catch (e) {
     await rm(f.path);
     if (!(e instanceof FileError)) console.error(e);
     return { fileName, error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro. Experimente abri-lo e guardá-lo de novo.' };
   }
+}
+
+/** Como processUpload, mas os anexos de um e-mail (EML/MSG) seguem logo a seguir, cada um como documento separado. */
+async function processUploadMany(f, fileName) {
+  const main = await processUpload(f, fileName);
+  const items = [main];
+  for (const a of main._attachments || []) {
+    const id = crypto.randomBytes(16).toString('hex');
+    const p = path.join(TMP_DIR, id);
+    await fs.writeFile(p, a.buffer);
+    const item = await processUpload({ path: p, filename: id, size: a.buffer.length }, a.name);
+    items.push({ ...item, attachmentOf: main.suggestions?.title || fileName });
+  }
+  return items;
 }
 
 app.post(
@@ -148,7 +166,7 @@ app.post(
   wrap(async (req, res) => {
     if (!req.files?.length) throw httpErr(400, 'Nenhum ficheiro recebido.');
     const out = [];
-    for (const f of req.files) out.push(await processUpload(f, fixName(f.originalname)));
+    for (const f of req.files) out.push(...(await processUploadMany(f, fixName(f.originalname))));
     res.json(out);
   }),
 );
@@ -230,24 +248,23 @@ async function promote(uploadId) {
   } catch {
     throw httpErr(410, 'O carregamento expirou ou já foi concluído. Carregue o ficheiro novamente.');
   }
-  const storedName = `${crypto.randomUUID()}.${meta.ext}`;
-  await fs.rename(p, path.join(FILES_DIR, storedName));
+  const { storedName, reused } = await placeFile(p, meta.sha256, meta.ext);
   await rm(p + '.json');
-  return { file: { ...meta, storedName }, pages: meta.pages, needsOcr: meta.needsOcr };
+  return { file: { ...meta, storedName }, pages: meta.pages, needsOcr: meta.needsOcr, reused };
 }
 
 app.post(
   '/api/documents',
   wrap(async (req, res) => {
     const meta = cleanMeta(req.body);
-    const { file, pages, needsOcr } = await promote(String(req.body.uploadId || ''));
+    const { file, pages, needsOcr, reused } = await promote(String(req.body.uploadId || ''));
     const wantOcr = !!(needsOcr && req.body.ocr);
     file.ocrStatus = needsOcr ? (wantOcr ? 'pending' : 'needed') : '';
     let id;
     try {
       id = store.createDocument(meta, file, pages);
     } catch (e) {
-      await rm(path.join(FILES_DIR, file.storedName));
+      if (!reused) await rm(path.join(FILES_DIR, file.storedName));
       throw e;
     }
     if (wantOcr) enqueueOcr(id);
@@ -311,16 +328,15 @@ app.post(
       const fileName = fixName(f.originalname);
       const { ext, mime } = await validateFile(f.path, fileName);
       const x = await extractPool.run('extract', { path: f.path, ext });
-      const storedName = `${crypto.randomUUID()}.${ext}`;
       const sha = await sha256File(f.path);
-      await fs.rename(f.path, path.join(FILES_DIR, storedName));
+      const { storedName, reused } = await placeFile(f.path, sha, ext);
       try {
         store.replaceFile(id, { fileName, storedName, ext, mime, size: f.size, sha256: sha, paged: x.paged, ocrStatus: x.needsOcr ? 'needed' : '' }, x.pages);
       } catch (e) {
-        await rm(path.join(FILES_DIR, storedName));
+        if (!reused) await rm(path.join(FILES_DIR, storedName));
         throw e;
       }
-      await rm(path.join(FILES_DIR, row.stored_name));
+      if (!store.storedNameInUse(row.stored_name)) await rm(path.join(FILES_DIR, row.stored_name)); // só se mais nenhum documento a usar
       res.json({ document: store.getDocument(id), warnings: x.warnings });
     } catch (e) {
       await rm(f.path);
@@ -544,7 +560,10 @@ app.put('/api/watch', requireLocal, wrap(async (req, res) => {
 }));
 app.post('/api/watch/scan', requireLocal, wrap(async (req, res) => res.json(await scanOnce(cleanMeta))));
 
-mountExtra(app, { wrap, httpErr, idParam, idList, requireLocal, tryMsg, cleanMeta, searchParams, upload, processUpload, rm, contentDisposition, activity, isMain: IS_MAIN });
+mountExtra(app, { wrap, httpErr, idParam, idList, requireLocal, tryMsg, cleanMeta, searchParams, upload, processUpload, processUploadMany, rm, contentDisposition, activity, isMain: IS_MAIN });
+
+/* o visualizador de PDF do browser (pdf.js) vem da pasta de dependências, não de um servidor externo */
+app.use('/vendor/pdfjs', express.static(fileURLToPath(new URL('../node_modules/pdfjs-dist', import.meta.url)), { maxAge: '7d', fallthrough: false }));
 
 /* ---------- frontend estático ---------- */
 app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));

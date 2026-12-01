@@ -1,7 +1,10 @@
-import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, download } from '../core.js';
+import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, download, tagChip } from '../core.js';
 import { pager, exportDialog, collectionDialog, suggestField, bindSuggest } from '../components.js';
 
-const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
+const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', tribunalIs: 'Tribunal', relatorIs: 'Relator(a)', ano: 'Ano', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
+const COLS = [['author', 'Autor'], ['nature', 'Natureza'], ['date', 'Data'], ['tribunal', 'Tribunal'], ['relator', 'Relator(a)'], ['keywords', 'Palavras-chave'], ['tags', 'Etiquetas']];
+const DEFAULT_COLS = ['author', 'nature', 'date', 'keywords'];
+const getCols = () => { try { const c = JSON.parse(localStorage.getItem('jx.cols')); if (Array.isArray(c)) return c; } catch {} return DEFAULT_COLS; };
 const hasFilters = (params) => Object.keys(FILTER_LABELS).some((k) => params[k]);
 
 export default async function library({ params, live }) {
@@ -12,6 +15,8 @@ export default async function library({ params, live }) {
   if (!live()) return;
   const col = params.collection ? cols.find((c) => String(c.id) === params.collection) : null;
   const selected = new Set();
+  const cols_ = getCols();
+  const showCol = (k) => cols_.includes(k);
 
   const th = (key, label) => {
     const next = sort === key && order === 'asc' ? 'desc' : 'asc';
@@ -37,6 +42,7 @@ export default async function library({ params, live }) {
         ${sel('f1', 'Natureza do documento', f.natures, 'natureIs')}${sel('f2', 'Categoria', f.categories, 'category')}
         <div class="field"><label for="f6">Coleção</label><select id="f6" data-key="collection"><option value="">Todas</option>${cols.map((c) => `<option value="${c.id}" ${String(c.id) === params.collection ? 'selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('')}</select></div>
         ${suggestField('f3', 'Autor', 'author', params.authorIs)}${suggestField('f4', 'Palavra-chave', 'keyword', params.keywordIs)}${suggestField('f5', 'Etiqueta', 'tag', params.tagIs)}
+        ${f.tribunals?.length ? sel('f7', 'Tribunal', f.tribunals, 'tribunalIs') : ''}${f.relators?.length ? sel('f8', 'Relator(a)', f.relators, 'relatorIs') : ''}${f.years?.length ? sel('f9', 'Ano', f.years, 'ano') : ''}
         <label class="check"><input type="checkbox" id="favOnly" ${params.favorite ? 'checked' : ''}> Apenas favoritos</label>
         <label class="check"><input type="checkbox" id="ocrOnly" ${params.ocr ? 'checked' : ''}> Só sem texto pesquisável</label>
         ${hasFilters(params) ? '<a class="btn" href="#/library" style="width:100%;margin-top:8px">Limpar filtros</a>' : ''}
@@ -48,22 +54,23 @@ export default async function library({ params, live }) {
           <select id="sortSel">${sortOpts.map(([v, l]) => `<option value="${v}" ${v === curSort ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <label class="sr" for="psSel">Documentos por página</label>
           <select id="psSel">${['25', '50', '100'].map((n) => `<option value="${n}" ${n === pageSize ? 'selected' : ''}>${n} por página</option>`).join('')}</select>
-          <button class="btn" id="expAll" ${r.total ? '' : 'disabled'}>Exportar lista</button>
+          <button class="btn" id="colsBtn">Colunas</button><button class="btn" id="expAll" ${r.total ? '' : 'disabled'}>Exportar lista</button>
           <button class="btn" id="saveSearch" ${hasFilters(params) ? '' : 'disabled'} title="Guarda os filtros atuais para os repetir com um clique">Guardar esta pesquisa</button>
         </div>
         ${filterChips.length ? `<div class="active-filters"><span class="muted">Filtros ativos:</span>${filterChips.join('')}<a href="#/library">Limpar tudo</a></div>` : ''}
         <div id="bulk"></div>
         ${r.results.length ? `<div class="tablewrap"><table class="docs"><thead><tr>
           <th class="cb"><label class="sr" for="selAll">Selecionar todos desta página</label><input type="checkbox" id="selAll"></th>
-          ${th('title', 'Título')}${th('author', 'Autor')}${th('nature', 'Natureza')}${th('date', 'Data')}<th>Palavras-chave</th></tr></thead><tbody>
+          ${th('title', 'Título')}${showCol('author') ? th('author', 'Autor') : ''}${showCol('nature') ? th('nature', 'Natureza') : ''}${showCol('date') ? th('date', 'Data') : ''}${showCol('tribunal') ? '<th>Tribunal</th>' : ''}${showCol('relator') ? '<th>Relator(a)</th>' : ''}${showCol('keywords') ? '<th>Palavras-chave</th>' : ''}${showCol('tags') ? '<th>Etiquetas</th>' : ''}</tr></thead><tbody>
           ${r.results.map((d) => `<tr data-id="${d.id}">
             <td class="cb"><label class="sr" for="c${d.id}">Selecionar ${esc(d.title)}</label><input type="checkbox" id="c${d.id}" data-sel="${d.id}"></td>
             <td><a class="doc-title" href="#/doc/${d.id}${params.q ? '?' + qs({ q: params.q, page: d.snippetPage }) : ''}">${extBadge(d.ext)}${esc(d.title)}</a>${favMark(d)}${ocrMark(d)}
               ${d.snippet ? `<div class="muted" style="margin-top:4px">${d.snippetPage ? `<b>pág. ${d.snippetPage}</b> · ` : ''}${d.snippet}</div>` : ''}</td>
-            <td>${esc(d.author)}</td>
-            <td>${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}</td>
-            <td style="white-space:nowrap">${esc(fmtDate(d.date))}</td>
-            <td><div class="chips">${kwChips(d.keywords.slice(0, 4))}</div></td></tr>`).join('')}
+            ${showCol('author') ? `<td>${esc(d.author)}</td>` : ''}
+            ${showCol('nature') ? `<td>${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}</td>` : ''}
+            ${showCol('date') ? `<td style="white-space:nowrap">${esc(fmtDate(d.date))}</td>` : ''}
+            ${showCol('tribunal') ? `<td>${esc(d.tribunal || '')}</td>` : ''}${showCol('relator') ? `<td>${esc(d.relator || '')}</td>` : ''}
+            ${showCol('keywords') ? `<td><div class="chips">${kwChips(d.keywords.slice(0, 4))}</div></td>` : ''}${showCol('tags') ? `<td><div class="chips">${(d.tags || []).slice(0, 4).map((t) => tagChip(t)).join('')}</div></td>` : ''}</tr>`).join('')}
         </tbody></table></div>${pager(r, { path: '/library', params: { ...params, sort, order, pageSize } })}`
         : `<div class="card empty"><h2>${hasFilters(params) ? 'Nenhum documento corresponde à sua pesquisa' : 'A biblioteca está vazia'}</h2><p>${hasFilters(params) ? 'Experimente remover alguns filtros ou usar termos mais curtos.' : 'Adicione os seus documentos para começar a organizá-los.'}</p>${hasFilters(params) ? '<a class="btn" href="#/library">Limpar filtros</a>' : '<a class="btn primary lg" href="#/upload">Adicionar documento</a>'}</div>`}
       </section>
@@ -83,6 +90,13 @@ export default async function library({ params, live }) {
   };
   $('#sortSel').onchange = (e) => { const [s, o] = e.target.value.split(':'); nav({ sort: s, order: o }); };
   $('#psSel').onchange = (e) => nav({ pageSize: e.target.value });
+  $('#colsBtn').onclick = async () => {
+    const v = await dialog({ title: 'Colunas da tabela', text: 'Escolha o que quer ver em cada documento. O título aparece sempre.', ok: 'Aplicar',
+      fields: COLS.map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" value="1" ${showCol(k) ? 'checked' : ''}> ${l}</label>`).join('') });
+    if (!v) return;
+    localStorage.setItem('jx.cols', JSON.stringify(COLS.map(([k]) => k).filter((k) => v[k])));
+    refresh();
+  };
   $('#expAll').onclick = () => exportDialog(plural(r.total, 'documento', 'documentos') + ' desta lista', { ...params, sort, order });
   $('#saveSearch').onclick = async () => {
     const v = await dialog({ title: 'Guardar esta pesquisa', text: 'Fica disponível no painel e na página de pesquisa.', ok: 'Guardar',

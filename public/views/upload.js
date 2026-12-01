@@ -1,14 +1,14 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, getSettings } from '../core.js';
 import { metaFields, bindMetaFields } from '../components.js';
 
-const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|jpg|jpeg|png|webp|bmp)$/i;
+const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
 
 export default async function uploadView() {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, Word (DOCX, DOC), TXT, RTF, ODT, páginas web guardadas (HTML), e-mails (EML) e imagens digitalizadas (JPG, PNG, WEBP, BMP). Pode escolher vários ficheiros de uma só vez.</p></div></div>
+    <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, Word (DOCX, DOC), TXT, RTF, ODT, páginas web guardadas (HTML), e-mails (EML e MSG, com os anexos) e imagens digitalizadas (JPG, PNG, WEBP, BMP). Pode escolher vários ficheiros de uma só vez.</p></div></div>
     <ol class="steps"><li>Escolha os ficheiros</li><li>Reveja os dados sugeridos</li><li>Guarde na biblioteca</li></ol>
     <label class="drop" id="drop" for="pick"><strong>Arraste os ficheiros para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
-    <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.html,.htm,.eml,.jpg,.jpeg,.png,.webp,.bmp">
+    <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.html,.htm,.eml,.msg,.jpg,.jpeg,.png,.webp,.bmp">
     <section class="card" style="margin-top:18px" aria-labelledby="webH">
       <h2 id="webH">Guardar uma página web</h2>
       <p class="muted" style="margin:6px 0 14px">Cole o endereço de uma página (por exemplo, um acórdão ou um artigo online) ou de um PDF na internet. É guardada uma cópia só com o texto, para a poder consultar mesmo que a página mude.</p>
@@ -20,6 +20,12 @@ export default async function uploadView() {
       <label class="btn" for="pickDir">Escolher pasta no computador</label>
       <input id="pickDir" type="file" webkitdirectory class="sr">
       <div id="folderPanel"></div>
+    </section>
+    <section class="card" style="margin-top:18px" aria-labelledby="scanH">
+      <h2 id="scanH">Digitalizar com o scanner</h2>
+      <p class="muted" style="margin:6px 0 14px">Só em Windows, com um scanner ligado. Digitalize uma página de cada vez, junte quantas precisar e crie um único PDF pesquisável (o texto é lido por OCR).</p>
+      <div class="actions"><button class="btn" id="scanPage">Digitalizar uma página</button><button class="btn primary" id="scanDone" disabled>Criar o PDF</button><button class="btn" id="scanCancel" disabled>Descartar</button></div>
+      <p id="scanInfo" class="hint" aria-live="polite"></p><div id="scanThumbs" class="chips"></div>
     </section>
     <div id="queue"></div>`;
   const drop = $('#drop'), pick = $('#pick');
@@ -45,6 +51,42 @@ export default async function uploadView() {
   $('#pickDir').onchange = (e) => {
     folderFlow([...e.target.files].map((file) => ({ file, rel: file.webkitRelativePath || file.name })));
     e.target.value = '';
+  };
+
+
+  /* ----- digitalização direta ----- */
+  let scanSession = '';
+  const scanState = (n) => {
+    $('#scanInfo').textContent = n ? `${plural(n, 'página digitalizada', 'páginas digitalizadas')}. Pode juntar mais páginas ou criar o PDF.` : '';
+    $('#scanDone').disabled = !n; $('#scanCancel').disabled = !n;
+    $('#scanThumbs').innerHTML = Array.from({ length: n }, (_, i) => `<a class="chip" href="/api/scan/${scanSession}/${i + 1}" target="_blank" rel="noopener">Página ${i + 1}</a>`).join('');
+  };
+  $('#scanPage').onclick = async () => {
+    const b = $('#scanPage');
+    b.disabled = true; $('#scanInfo').textContent = 'A digitalizar… siga as indicações do scanner.';
+    try {
+      const r = await api('/scan/page', jsonOpts('POST', { session: scanSession }));
+      scanSession = r.session;
+      scanState(r.pages);
+      if (r.cancelled) toast('Digitalização cancelada.');
+    } catch (e) { toast(e.message, true); scanState(0); }
+    b.disabled = false;
+  };
+  $('#scanCancel').onclick = async () => {
+    if (!(await confirmDlg('Descartar as páginas digitalizadas?', 'As páginas digitalizadas até agora são eliminadas.', 'Descartar'))) return;
+    await api('/scan/' + scanSession, { method: 'DELETE' }).catch(() => {});
+    scanSession = ''; scanState(0);
+  };
+  $('#scanDone').onclick = async () => {
+    const b = $('#scanDone');
+    b.disabled = true; b.textContent = 'A criar o PDF…';
+    try {
+      const u = await api('/scan/finish', jsonOpts('POST', { session: scanSession, name: 'Documento digitalizado ' + new Date().toLocaleDateString('pt-PT') }));
+      const f = await getFacets();
+      scanSession = ''; scanState(0);
+      addCard(u, f); updateSaveBar();
+    } catch (e) { toast(e.message, true); }
+    b.textContent = 'Criar o PDF'; b.disabled = !scanSession;
   };
 
   /* ----- importação de pastas ----- */

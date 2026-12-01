@@ -169,3 +169,52 @@ export function citeDialog(doc) {
 }
 
 export { getFacets, jsonOpts };
+
+
+/** Escolher um documento da biblioteca por pesquisa. Devolve {id, title} ou null. */
+export async function pickDocument(title, { exclude = 0, text = '' } = {}) {
+  let chosen = null;
+  const v = await dialog({
+    title, text, ok: 'Escolher',
+    fields: `<div class="field"><label for="pk_q">Procurar documento</label><input id="pk_q" type="search" autocomplete="off" placeholder="Título, autor ou palavra"></div>
+      <div class="list" id="pk_list" style="max-height:280px;overflow:auto" aria-live="polite"><p class="none">Escreva para procurar.</p></div><input type="hidden" name="pick" id="pk_val">`,
+    onOpen: (d) => {
+      let timer;
+      const list = $('#pk_list', d);
+      $('#pk_q', d).oninput = (e) => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const r = e.target.value.trim() ? await api('/search?' + qs({ q: e.target.value.trim(), pageSize: 8 })) : { results: [] };
+          const docs = r.results.filter((x) => x.id !== exclude);
+          list.innerHTML = docs.length ? docs.map((x) => `<button type="button" class="item matchitem" data-id="${x.id}" data-title="${esc(x.title)}"><div class="t">${esc(x.title)}</div><div class="m">${[x.nature, x.author, fmtDate(x.date)].filter(Boolean).map(esc).join(' · ')}</div></button>`).join('') : '<p class="none">Nenhum documento encontrado.</p>';
+          $$('button', list).forEach((b) => (b.onclick = () => {
+            $$('button', list).forEach((o) => o.classList.remove('picked'));
+            b.classList.add('picked');
+            chosen = { id: +b.dataset.id, title: b.dataset.title };
+            $('#pk_val', d).value = b.dataset.id;
+          }));
+        }, 250);
+      };
+    },
+  });
+  if (!v) return null;
+  if (!chosen) { toast('Escolha um documento da lista.', true); return null; }
+  return chosen;
+}
+
+export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'outro'];
+
+/** Janela para criar ou editar um prazo. `fixed` pode trazer docId / collectionId já escolhidos. */
+export async function deadlineDialog(d = {}, fixed = {}) {
+  const cols = await api('/collections');
+  const v = await dialog({
+    title: d.id ? 'Editar prazo' : 'Novo prazo', ok: 'Guardar prazo',
+    fields: `<div class="field"><label for="dl_title">O que é? (por exemplo, «Contestação»)</label><input id="dl_title" name="title" required maxlength="200" value="${esc(d.title || '')}"></div>
+      <div class="grid2"><div class="field"><label for="dl_date">Data limite</label><input id="dl_date" name="date" type="date" required value="${esc(d.date || '')}"></div>
+        <div class="field"><label for="dl_kind">Tipo</label><select id="dl_kind" name="kind">${DEADLINE_KINDS.map((k) => `<option ${k === (d.kind || 'prazo') ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>
+      <div class="grid2"><div class="field"><label for="dl_rem">Avisar quantos dias antes</label><input id="dl_rem" name="remindDays" type="number" min="0" max="60" value="${d.remindDays ?? 7}"></div>
+        <div class="field"><label for="dl_col">Coleção (opcional)</label><select id="dl_col" name="collectionId"><option value="">—</option>${cols.map((c) => `<option value="${c.id}" ${String(c.id) === String(fixed.collectionId ?? d.collectionId ?? '') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div></div>
+      <div class="field"><label for="dl_note">Notas (opcional)</label><input id="dl_note" name="note" maxlength="500" value="${esc(d.note || '')}"></div>`,
+  });
+  return v ? { ...v, docId: fixed.docId ?? d.docId ?? null } : null;
+}

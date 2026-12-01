@@ -1,0 +1,70 @@
+/**
+ * Assistente opcional com um modelo de linguagem que corre NESTE computador (Ollama).
+ * Por causa do sigilo profissional, só aceita endereços do próprio computador: o conteúdo dos documentos nunca sai daqui.
+ */
+export const DEFAULT_URL = 'http://127.0.0.1:11434';
+const BUDGET = 24000; // caracteres de texto do documento enviados ao modelo
+
+export function localUrl(raw) {
+  let u;
+  try { u = new URL(String(raw || DEFAULT_URL)); } catch { throw new Error('Endereço do assistente inválido.'); }
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host) || !['http:', 'https:'].includes(u.protocol)) {
+    throw new Error('Por segurança, só é aceite um assistente que corra neste computador (endereço 127.0.0.1 ou localhost).');
+  }
+  return u.origin;
+}
+
+async function call(base, path, body, fetchImpl, timeoutMs) {
+  let res;
+  try {
+    res = await fetchImpl(base + path, {
+      method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new Error('Não foi possível contactar o assistente. Confirme que o Ollama está instalado e aberto neste computador.');
+  }
+  if (!res.ok) {
+    const t = await res.text().catch(() => '');
+    throw new Error(/not found/i.test(t) ? 'O modelo escolhido não está instalado no Ollama.' : 'O assistente respondeu com um erro.');
+  }
+  return res.json();
+}
+
+export async function listModels(url, fetchImpl = fetch) {
+  const j = await call(localUrl(url), '/api/tags', null, fetchImpl, 4000);
+  return (j.models || []).map((m) => m.name);
+}
+
+const SYSTEM = 'És um assistente jurídico que responde sempre em português de Portugal (variante europeia). ' +
+  'Usa apenas o texto do documento fornecido. Se a resposta não estiver no documento, di-lo claramente. ' +
+  'Indica a página quando possível. Não inventes citações, números de artigos nem jurisprudência.';
+
+/** Texto do documento com marcas de página, cortado ao orçamento (início e fim, onde costuma estar o essencial). */
+export function documentText(pages, paged) {
+  const parts = pages.map((p, i) => (p ? (paged ? `[Página ${i + 1}]\n${p}` : p) : '')).filter(Boolean);
+  const all = parts.join('\n\n');
+  if (all.length <= BUDGET) return { text: all, truncated: false };
+  return { text: all.slice(0, Math.floor(BUDGET * 0.8)) + '\n\n[…]\n\n' + all.slice(-Math.floor(BUDGET * 0.2)), truncated: true };
+}
+
+export function buildPrompt(doc, text, task, question) {
+  const head = `Documento: «${doc.title}»${doc.author ? `, de ${doc.author}` : ''}${doc.nature ? ` (${doc.nature})` : ''}.\n\n${text}\n\n`;
+  if (task === 'pergunta') return head + `Pergunta: ${question}\nResponde de forma clara e curta, citando a página quando existir.`;
+  return head + 'Resume este documento em português de Portugal: primeiro uma frase com o assunto, depois os pontos principais (no máximo 8, em lista) e, no fim, as conclusões ou decisões, se existirem.';
+}
+
+export async function ask({ url, model, doc, pages, task, question, fetchImpl = fetch, timeoutMs = 240_000 }) {
+  if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
+  if (task === 'pergunta' && !String(question || '').trim()) throw new Error('Escreva a sua pergunta.');
+  const { text, truncated } = documentText(pages, doc.paged);
+  if (!text.trim()) throw new Error('Este documento não tem texto para o assistente ler. Se for digitalizado, use primeiro o OCR.');
+  const j = await call(localUrl(url), '/api/chat', {
+    model, stream: false, options: { temperature: 0.2 },
+    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: buildPrompt(doc, text, task, String(question || '').slice(0, 1500)) }],
+  }, fetchImpl, timeoutMs);
+  const answer = String(j.message?.content ?? '').trim();
+  if (!answer) throw new Error('O assistente não devolveu resposta.');
+  return { answer, truncated, model };
+}

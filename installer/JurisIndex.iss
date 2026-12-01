@@ -49,11 +49,23 @@ pt.StartMenuOpen=JurisIndex
 pt.StartMenuClose=Fechar o JurisIndex
 pt.StartMenuUninstall=Desinstalar o JurisIndex
 
+[Types]
+Name: "padrao"; Description: "Instalação normal (português e inglês no OCR)"
+Name: "completa"; Description: "Instalação completa (todos os idiomas do OCR)"
+Name: "personalizada"; Description: "Instalação personalizada"; Flags: iscustom
+
+[Components]
+Name: "base"; Description: "JurisIndex"; Types: padrao completa personalizada; Flags: fixed
+Name: "ocr_fra"; Description: "OCR em francês (+ cerca de 1 MB)"; Types: completa
+Name: "ocr_spa"; Description: "OCR em espanhol (+ cerca de 1 MB)"; Types: completa
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"
 
 [Files]
-Source: "..\build\stage\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\build\stage\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: base
+Source: "..\build\opt\fra\*"; DestDir: "{app}\app\node_modules\@tesseract.js-data\fra"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: ocr_fra
+Source: "..\build\opt\spa\*"; DestDir: "{app}\app\node_modules\@tesseract.js-data\spa"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: ocr_spa
 
 [Icons]
 Name: "{autoprograms}\{#AppName}\{cm:StartMenuOpen}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\JurisIndex.vbs"" open"; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"

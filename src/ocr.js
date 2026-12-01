@@ -14,13 +14,21 @@ const MIN_TEXT = 25; // páginas com menos caracteres do que isto são (re)lidas
 const TARGET_WIDTH = 1800; // ~200 dpi numa página A4
 const MAX_IMAGE_WIDTH = 3600;
 
+const dataFile = (l) => path.join(DATA_ROOT, l, '4.0.0_best_int', `${l}.traineddata.gz`);
+/** Idiomas realmente instalados (o instalador permite deixar de fora o francês e o espanhol). */
+export function availableLangs() {
+  const out = {};
+  for (const [k, v] of Object.entries(OCR_LANGS)) if (fs.existsSync(dataFile(k))) out[k] = v;
+  return out;
+}
+
 /** O tesseract.js espera todos os idiomas numa só pasta; juntamo-los (cópia pequena) numa pasta temporária. */
 function langDir(langs) {
   const dir = path.join(os.tmpdir(), 'jurisindex-ocr', 'lang');
   fs.mkdirSync(dir, { recursive: true });
   for (const l of langs) {
     const dest = path.join(dir, `${l}.traineddata.gz`);
-    if (!fs.existsSync(dest)) fs.copyFileSync(path.join(DATA_ROOT, l, '4.0.0_best_int', `${l}.traineddata.gz`), dest);
+    if (!fs.existsSync(dest)) fs.copyFileSync(dataFile(l), dest);
   }
   return dir;
 }
@@ -107,7 +115,8 @@ const clean = (t) => t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
  * @param onProgress ({done,total}) a cada página lida
  */
 export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgress = () => {}) {
-  const use = [...new Set(langs.filter((l) => OCR_LANGS[l]))];
+  const have = availableLangs();
+  const use = [...new Set(langs.filter((l) => have[l]))];
   if (!use.length) use.push('por');
   const worker = await createWorker(use.join('+'), 1, { langPath: langDir(use), cachePath: path.join(os.tmpdir(), 'jurisindex-ocr', 'cache'), gzip: true });
   try {
