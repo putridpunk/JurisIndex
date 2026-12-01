@@ -4,6 +4,7 @@ const OUTCOMES = ['Procedente', 'Parcialmente procedente', 'Improcedente', 'Prov
 
 /** Tabela para comparar decisões: a questão, o sentido da decisão e o fundamento de cada acórdão. */
 export default async function decisions({ params, live }) {
+  const limit = Math.max(100, +params.limit || 100); // 2000 linhas de uma vez pesariam: mostra-se por partes
   const query = { q: params.q || '', outcome: params.outcome || '', tribunal: params.tribunal || '', collection: params.collection || '' };
   const [rows, f, cols] = await Promise.all([api('/decisions?' + qs(query)), getFacets(), api('/collections')]);
   if (!live()) return;
@@ -22,8 +23,8 @@ export default async function decisions({ params, live }) {
       <div class="actions"><button class="btn primary">Filtrar</button></div></div></form>
     ${rows.length ? `<div class="stats-row" role="status"><span class="chip">${plural(rows.length, 'ficha', 'fichas')}</span>${Object.entries(counts).map(([k, n]) => `<span class="chip">${esc(k)}: ${n}</span>`).join('')}</div>
       <div class="tablewrap"><table class="docs dectable"><caption class="sr">Decisões comparadas</caption><thead><tr><th scope="col">Documento</th><th scope="col">Questão</th><th scope="col">Decisão</th><th scope="col">Fundamento</th><th scope="col">Normas</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><th scope="row"><a href="#/doc/${r.id}">${esc(r.title)}</a><div class="muted">${[r.tribunal, fmtDate(r.date), r.relator && 'relator(a) ' + r.relator].filter(Boolean).map(esc).join(' · ')}</div></th>
-        <td>${esc(r.question)}</td><td>${r.outcome ? `<span class="chip nature">${esc(r.outcome)}</span>` : ''}</td><td class="grounds">${esc(r.grounds)}</td><td>${esc(r.norms)}</td></tr>`).join('')}</tbody></table></div>`
+      ${rows.slice(0, limit).map((r) => `<tr data-vt="x${r.id}"><th scope="row"><a href="#/doc/${r.id}">${esc(r.title)}</a><div class="muted">${[r.tribunal, fmtDate(r.date), r.relator && 'relator(a) ' + r.relator].filter(Boolean).map(esc).join(' · ')}</div></th>
+        <td>${esc(r.question)}</td><td>${r.outcome ? `<span class="chip nature">${esc(r.outcome)}</span>` : ''}</td><td class="grounds">${esc(r.grounds)}</td><td>${esc(r.norms)}</td></tr>`).join('')}</tbody></table></div>${rows.length > limit ? `<p class="hint">A mostrar as primeiras ${limit} de ${rows.length}. <a class="btn sm" href="#/decisoes?${qs({ ...query, limit: limit + 300 })}">Mostrar mais</a></p>` : ''}`
     : `<div class="card empty"><h2>${query.q || query.outcome || query.tribunal || query.collection ? 'Nenhuma ficha corresponde aos filtros' : 'Ainda não há fichas de decisão'}</h2><p>Abra um acórdão e preencha a «Ficha de decisão»: a questão decidida, o sentido da decisão e o fundamento. Depois pode compará-las aqui.</p></div>`}`;
   $('#decFilters').onsubmit = (e) => {
     e.preventDefault();

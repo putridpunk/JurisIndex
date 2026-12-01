@@ -48,6 +48,15 @@ export function toast(msg, err = false, opts = {}) {
   return t;
 }
 
+/** Fecha uma janela com uma saída suave (sem animação, fecha logo). `after` corre já com a janela fechada. */
+export function closeAnimated(d, value = '', after) {
+  if (!d?.open) { after?.(); return; }
+  if (d.classList.contains('closing')) return;
+  const reduce = document.documentElement.dataset.motion === 'reduce';
+  d.classList.add('closing');
+  setTimeout(() => { d.classList.remove('closing'); d.close(value); after?.(); }, reduce ? 0 : 150);
+}
+
 /** Diálogo modal reutilizável. `fields` é HTML opcional; devolve os valores (objeto) ou null se cancelado. */
 export function dialog({ title, text = '', fields = '', ok = 'Confirmar', danger = false, cancel = 'Cancelar', onOpen }) {
   return new Promise((resolve) => {
@@ -60,6 +69,9 @@ export function dialog({ title, text = '', fields = '', ok = 'Confirmar', danger
       resolve(Object.fromEntries(new FormData($('form', d))));
     };
     d.returnValue = 'cancel';
+    // enter e Esc passam pela saída animada (o fecho nativo seria instantâneo)
+    $('form', d).addEventListener('submit', (e) => { e.preventDefault(); closeAnimated(d, e.submitter?.value || 'cancel'); });
+    d.oncancel = (e) => { e.preventDefault(); closeAnimated(d, 'cancel'); };
     d.showModal();
     onOpen?.(d);
     ($('input,select,textarea', d) || $('.btn.primary,.btn.solid,.btn', d)).focus();

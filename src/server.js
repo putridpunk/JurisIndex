@@ -290,6 +290,19 @@ app.put('/api/documents/:id', (req, res) => {
   res.json(store.getDocument(id));
 });
 
+/** Corrige um só campo da ficha (edição direta na tabela da biblioteca). */
+const INLINE_FIELDS = new Set(['title', 'author', 'nature', 'date', 'source', 'category']);
+app.patch('/api/documents/:id/field', (req, res) => {
+  const id = idParam(req);
+  const field = String(req.body?.field ?? '');
+  if (!INLINE_FIELDS.has(field)) throw httpErr(400, 'Este campo não pode ser editado aqui.');
+  const doc = store.getDocument(id);
+  if (!doc) throw httpErr(404, 'Documento não encontrado.');
+  const meta = cleanMeta({ ...doc, [field]: req.body?.value ?? '' });
+  if (!store.updateDocument(id, meta)) throw httpErr(404, 'Documento não encontrado.');
+  res.json(store.getDocument(id));
+});
+
 app.put('/api/documents/:id/notes', (req, res) => {
   const id = idParam(req);
   if (!store.setNotes(id, String(req.body.notes ?? ''))) throw httpErr(404, 'Documento não encontrado.');

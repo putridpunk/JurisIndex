@@ -3,6 +3,7 @@ import { templateFields, fillTemplate } from '../template.js';
 
 export default async function clauses({ params, live }) {
   const q = params.q || '';
+  const limit = Math.max(100, +params.limit || 100); // listas enormes desenham-se por partes
   const list = await api('/clauses?' + qs({ q }));
   if (!live()) return;
   const form = (c = {}) => `<div class="field"><label for="cl_t">Nome</label><input id="cl_t" name="title" required maxlength="200" value="${esc(c.title || '')}"></div>
@@ -13,12 +14,12 @@ export default async function clauses({ params, live }) {
     <div class="page-head"><div><h1>Banco de cláusulas</h1><p>Guarde cláusulas e modelos para os reutilizar. Pode também guardar um excerto de um documento como cláusula.</p></div>
       <div class="actions"><button class="btn accent" id="newCl">Nova cláusula</button></div></div>
     <form class="card" id="clSearch" role="search"><div class="field"><label for="clq">Procurar nas cláusulas</label><input id="clq" type="search" value="${esc(q)}" placeholder="Nome, categoria ou texto"></div></form>
-    ${list.length ? `<div class="list">${list.map((c) => `<article class="item clause"><div class="grow"><div class="t">${esc(c.title)}</div>
+    ${list.length ? `<div class="list">${list.slice(0, limit).map((c) => `<article class="item clause" data-vt="cl${c.id}"><div class="grow"><div class="t">${esc(c.title)}</div>
       <div class="m">${c.category ? esc(c.category) + ' · ' : ''}${c.sourceDocId ? `<a href="#/doc/${c.sourceDocId}">${esc(c.sourceTitle)}</a>` : 'Escrita por si'}</div>
       ${templateFields(c.body).length ? `<div class="m"><span class="chip">Modelo com ${plural(templateFields(c.body).length, 'campo', 'campos')}</span></div>` : ''}
       <p class="clause-body">${esc(c.body.length > 400 ? c.body.slice(0, 400) + '…' : c.body)}</p></div>
       <div class="actions">${templateFields(c.body).length ? `<button class="btn sm primary" data-use="${c.id}" aria-label="Usar ${esc(c.title)} como modelo">Usar como modelo</button>` : ''}<button class="btn sm" data-copy="${c.id}">Copiar texto</button><button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.title)}">Editar</button><button class="btn sm danger" data-del="${c.id}" aria-label="Apagar ${esc(c.title)}">Apagar</button></div></article>`).join('')}</div>
-      <p class="hint">${plural(list.length, 'cláusula', 'cláusulas')}.</p>`
+      <p class="hint">${plural(list.length, 'cláusula', 'cláusulas')}.${list.length > limit ? ` A mostrar as primeiras ${limit}. <a class="btn sm" href="#/clausulas?${qs({ ...params, limit: limit + 200 })}">Mostrar mais</a>` : ''}</p>`
     : `<div class="card empty"><h2>${q ? 'Nenhuma cláusula encontrada' : 'Ainda não tem cláusulas'}</h2><p>${q ? 'Experimente outras palavras.' : 'Crie uma cláusula, ou realce um excerto num documento e escolha “Guardar como cláusula”.'}</p></div>`}`;
   const act = async (fn, msg) => { try { await fn(); toast(msg); refresh(); } catch (e) { toast(e.message, true); } };
   $('#clSearch').onsubmit = (e) => { e.preventDefault(); location.hash = '#/clausulas' + ($('#clq').value.trim() ? '?' + qs({ q: $('#clq').value.trim() }) : ''); };
@@ -79,4 +80,5 @@ export default async function clauses({ params, live }) {
     const c = list.find((x) => String(x.id) === b.dataset.del);
     if (await confirmDlg(`Apagar a cláusula “${c.title}”?`, 'Esta ação não pode ser desfeita.', 'Apagar cláusula')) act(() => api('/clauses/' + c.id, { method: 'DELETE' }), 'Cláusula apagada.');
   }));
+  if (params.novo) { history.replaceState(null, '', '#/clausulas'); $('#newCl').click(); } // vindo de «Ir para…»
 }

@@ -359,3 +359,105 @@ test('interface: movimento: a página anima ao entrar, mostra progresso e esquel
   assert.ok(parseFloat(reduced) < 0.01, 'duração ' + reduced);
   await page.close();
 });
+
+test('interface: «Ir para…» também faz ações (novo prazo, nova coleção) e a lista de primeiros passos aparece e esconde-se', { skip, timeout: 90000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#view h1');
+  // lista de primeiros passos
+  await page.waitForSelector('.checklist');
+  assert.match(await page.textContent('.checklist h2'), /\d de 6/);
+  assert.equal(await page.getAttribute('.ck-bar', 'role'), 'progressbar');
+  // ações na paleta
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('novo prazo');
+  await page.waitForFunction(() => document.querySelector('#palList [aria-selected="true"]')?.textContent.includes('Novo prazo'));
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog[open] #dl_title');
+  await page.fill('#dl_title', 'Prazo criado pela paleta');
+  await page.fill('#dl_date', '2032-05-06');
+  await page.click('dialog[open] button.primary');
+  await page.waitForFunction(() => location.hash === '#/prazos' && /Prazo criado pela paleta/.test(document.body.innerText));
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('nova colec');
+  await page.waitForFunction(() => document.querySelector('#palList [aria-selected="true"]')?.textContent.includes('Nova coleção'));
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('dialog[open] #co_name');
+  assert.equal(await page.evaluate(() => location.hash), '#/colecoes', 'o ?novo=1 sai do endereço');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  // esconder a lista e voltar a mostrá-la
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#ckHide');
+  await page.click('#ckHide');
+  await page.waitForFunction(() => !document.querySelector('.checklist'));
+  assert.equal((await (await fetch(base + '/api/settings')).json()).checklistHidden, true);
+  await page.goto(`${base}/#/ajuda`);
+  await page.click('#showChecklist');
+  await page.waitForFunction(() => /volta a aparecer/.test(document.body.innerText));
+  assert.equal((await (await fetch(base + '/api/settings')).json()).checklistHidden, false);
+  await page.close();
+});
+
+test('interface: editar autor, natureza e data na própria tabela (Enter guarda, Esc cancela)', { skip, timeout: 90000 }, async () => {
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('Texto do documento a corrigir na tabela da biblioteca, com palavras suficientes.', 'utf8')]), 'editar.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const doc = await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Documento para corrigir', author: 'Autor Errado', nature: 'Parecer', date: '2020-01-01' }) })).json();
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/library?${new URLSearchParams({ q: 'corrigir' })}`);
+  await page.waitForSelector(`tr[data-id="${doc.id}"]`);
+  const row = page.locator(`tr[data-id="${doc.id}"]`);
+  // Enter guarda
+  await row.locator('td[data-f=author] .cellbtn').click();
+  await page.fill('.cell-input', 'Ana Costa');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((id) => document.querySelector(`tr[data-id="${id}"] td[data-f=author]`)?.textContent.includes('Ana Costa'), doc.id);
+  assert.equal((await (await fetch(base + `/api/documents/${doc.id}`)).json()).author, 'Ana Costa');
+  // Esc cancela
+  await row.locator('td[data-f=nature] .cellbtn').click();
+  await page.fill('.cell-input', 'Acórdão');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((id) => !document.querySelector(`tr[data-id="${id}"] .cell-input`), doc.id);
+  assert.equal((await (await fetch(base + `/api/documents/${doc.id}`)).json()).nature, 'Parecer', 'cancelado: nada mudou');
+  // duplo clique abre o editor; uma data inválida é recusada e a célula volta ao que era
+  await row.locator('td[data-f=date]').dblclick();
+  await page.fill('.cell-input', 'ontem');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.toast.err');
+  assert.equal((await (await fetch(base + `/api/documents/${doc.id}`)).json()).date, '2020-01-01');
+  await row.locator('td[data-f=date] .cellbtn').click();
+  await page.fill('.cell-input', '2024-03-15');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((id) => /2024/.test(document.querySelector(`tr[data-id="${id}"] td[data-f=date]`)?.textContent || ''), doc.id);
+  assert.equal((await (await fetch(base + `/api/documents/${doc.id}`)).json()).date, '2024-03-15');
+  await page.close();
+});
+
+test('interface: as janelas fecham com uma saída suave e devolvem o resultado certo', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/clausulas`);
+  await page.click('#newCl');
+  await page.waitForSelector('dialog[open] #cl_t');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog.closing', { timeout: 1000 });
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  // guardar fecha também com saída suave e grava
+  await page.click('#newCl');
+  await page.fill('#cl_t', 'Cláusula da janela');
+  await page.fill('#cl_b', 'Texto da cláusula guardada pela janela com saída suave.');
+  await page.click('dialog[open] button.primary');
+  await page.waitForFunction(() => /Cláusula da janela/.test(document.body.innerText) && !document.querySelector('dialog[open]'));
+  await page.close();
+});
+
+test('interface: listas compridas mostram-se por partes e o resto vem com «Mostrar mais»', { skip, timeout: 120000 }, async () => {
+  for (let i = 0; i < 130; i++) await fetch(base + '/api/clauses', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: `Lista longa ${String(i).padStart(3, '0')}`, body: `Texto da cláusula número ${i} para a lista comprida.` }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/clausulas?${new URLSearchParams({ q: 'lista longa' })}`);
+  await page.waitForSelector('article.clause');
+  assert.equal(await page.locator('article.clause').count(), 100);
+  await page.click('text=Mostrar mais');
+  await page.waitForFunction(() => document.querySelectorAll('article.clause').length === 130);
+  await page.close();
+});

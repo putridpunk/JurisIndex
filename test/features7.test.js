@@ -135,3 +135,20 @@ test('documentos muito parecidos: assinaturas, pares, exatos de fora e análise 
   assert.ok(!keys.includes(key(v1.id, copia.id)), 'cópia exata fica de fora');
   assert.ok(keys.includes(key(v2.id, copia.id)), 'mas continua parecida com a versão alterada');
 });
+
+test('corrigir um campo da ficha (edição direta): valida, mantém o resto e regista no histórico', async () => {
+  const d = await ingestText('campo.txt', 'Documento para corrigir um só campo da ficha, mantendo as palavras-chave e as etiquetas.', { title: 'Ficha a corrigir', author: 'Rui Pinto', keywords: 'dano; culpa', tags: 'urgente' });
+  const patch = (field, value) => j(`/api/documents/${d.id}/field`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ field, value }) });
+  const r = await patch('author', 'Ana Costa');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.author, 'Ana Costa');
+  assert.deepEqual(r.body.keywords, ['dano', 'culpa'], 'as palavras-chave ficam como estavam');
+  assert.deepEqual(r.body.tags, ['urgente']);
+  assert.equal((await patch('date', '2024-03-15')).body.date, '2024-03-15');
+  assert.equal((await patch('date', 'ontem')).status, 400, 'data inválida');
+  assert.equal((await patch('title', '')).status, 400, 'o título não pode ficar vazio');
+  assert.equal((await patch('sha256', 'x')).status, 400, 'só os campos permitidos');
+  assert.equal((await j('/api/documents/99999/field', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ field: 'author', value: 'x' }) })).status, 404);
+  const hist = (await j(`/api/documents/${d.id}/history`)).body;
+  assert.ok(hist.some((h) => h.field === 'Autor' && h.new === 'Ana Costa' && h.old === 'Rui Pinto'), JSON.stringify(hist.slice(0, 3)));
+});

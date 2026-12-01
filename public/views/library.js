@@ -13,11 +13,18 @@ export default async function library({ params, live }) {
   const pageSize = ['25', '50', '100'].includes(params.pageSize) ? params.pageSize : '25';
   const [f, r, cols] = await Promise.all([getFacets(), api('/search?' + qs({ ...params, sort, order, pageSize })), api('/collections')]);
   if (!live()) return;
+  const f0 = f;
   const col = params.collection ? cols.find((c) => String(c.id) === params.collection) : null;
   const selected = new Set();
   const cols_ = getCols();
   const showCol = (k) => cols_.includes(k);
 
+  // células editáveis no próprio sítio (autor, natureza, data): clicar em ✎ ou fazer duplo clique
+  const EDIT = { author: 'autor', nature: 'natureza', date: 'data' };
+  const cellHtml = (f, d) => {
+    const shown = f === 'nature' ? (d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : '') : f === 'date' ? esc(fmtDate(d.date)) : esc(d.author);
+    return `<span class="cell-edit">${shown}<button type="button" class="cellbtn" aria-label="Editar ${EDIT[f]} de ${esc(d.title)}">✎</button></span>`;
+  };
   const th = (key, label) => {
     const next = sort === key && order === 'asc' ? 'desc' : 'asc';
     const arrow = sort === key ? (order === 'asc' ? ' (A→Z)' : ' (Z→A)') : '';
@@ -63,13 +70,13 @@ export default async function library({ params, live }) {
         ${r.results.length ? `<div class="tablewrap"><table class="docs"><thead><tr>
           <th class="cb"><label class="sr" for="selAll">Selecionar todos desta página</label><input type="checkbox" id="selAll"></th>
           ${th('title', 'Título')}${showCol('author') ? th('author', 'Autor') : ''}${showCol('nature') ? th('nature', 'Natureza') : ''}${showCol('date') ? th('date', 'Data') : ''}${showCol('tribunal') ? '<th>Tribunal</th>' : ''}${showCol('relator') ? '<th>Relator(a)</th>' : ''}${showCol('keywords') ? '<th>Palavras-chave</th>' : ''}${showCol('tags') ? '<th>Etiquetas</th>' : ''}</tr></thead><tbody>
-          ${r.results.map((d) => `<tr data-id="${d.id}">
+          ${r.results.map((d) => `<tr data-id="${d.id}" data-vt="d${d.id}">
             <td class="cb"><label class="sr" for="c${d.id}">Selecionar ${esc(d.title)}</label><input type="checkbox" id="c${d.id}" data-sel="${d.id}"></td>
             <td><a class="doc-title" href="#/doc/${d.id}${params.q ? '?' + qs({ q: params.q, page: d.snippetPage }) : ''}">${extBadge(d.ext)}${esc(d.title)}</a>${favMark(d)}${ocrMark(d)}
               ${d.snippet ? `<div class="muted" style="margin-top:4px">${d.snippetPage ? `<b>pág. ${d.snippetPage}</b> · ` : ''}${d.snippet}</div>` : ''}</td>
-            ${showCol('author') ? `<td>${esc(d.author)}</td>` : ''}
-            ${showCol('nature') ? `<td>${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}</td>` : ''}
-            ${showCol('date') ? `<td style="white-space:nowrap">${esc(fmtDate(d.date))}</td>` : ''}
+            ${showCol('author') ? `<td data-f="author">${cellHtml('author', d)}</td>` : ''}
+            ${showCol('nature') ? `<td data-f="nature">${cellHtml('nature', d)}</td>` : ''}
+            ${showCol('date') ? `<td data-f="date" style="white-space:nowrap">${cellHtml('date', d)}</td>` : ''}
             ${showCol('tribunal') ? `<td>${esc(d.tribunal || '')}</td>` : ''}${showCol('relator') ? `<td>${esc(d.relator || '')}</td>` : ''}
             ${showCol('keywords') ? `<td><div class="chips">${kwChips(d.keywords.slice(0, 4))}</div></td>` : ''}${showCol('tags') ? `<td><div class="chips">${(d.tags || []).slice(0, 4).map((t) => tagChip(t)).join('')}</div></td>` : ''}</tr>`).join('')}
         </tbody></table></div>${pager(r, { path: '/library', params: { ...params, sort, order, pageSize } })}`
@@ -78,6 +85,44 @@ export default async function library({ params, live }) {
     </div>`;
 
   bindNewsBanner(params, '/library');
+  function startEdit(td) {
+    if (td.querySelector('input')) return;
+    const f = td.dataset.f, id = +td.closest('tr').dataset.id;
+    const d = r.results.find((x) => x.id === id);
+    const old = f === 'date' ? d.date : d[f] || '';
+    const before = td.innerHTML;
+    if (f === 'nature' && !$('#natList')) {
+      const dl = document.createElement('datalist');
+      dl.id = 'natList';
+      dl.innerHTML = [...new Set([...(f0.suggestedNatures || []), ...f0.natures.map((n) => n.value)])].map((n) => `<option value="${esc(n)}">`).join('');
+      view.append(dl);
+    }
+    td.innerHTML = `<input class="cell-input" ${f === 'nature' ? 'list="natList"' : ''} ${f === 'date' ? 'inputmode="numeric" placeholder="AAAA-MM-DD" maxlength="10"' : 'maxlength="500"'} value="${esc(old)}" aria-label="Editar ${EDIT[f]} de ${esc(d.title)}. Enter guarda, Esc cancela.">`;
+    const input = $('input', td);
+    input.focus(); input.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (!save || v === old) { td.innerHTML = before; if (save === false) $('.cellbtn', td)?.focus(); return; }
+      try {
+        const nd = await api(`/documents/${id}/field`, jsonOpts('PATCH', { field: f, value: v }));
+        Object.assign(d, { author: nd.author, nature: nd.nature, date: nd.date });
+        td.innerHTML = cellHtml(f, d);
+        td.classList.add('saved');
+        invalidate();
+        toast('Alteração guardada.');
+      } catch (e) { toast(e.message, true); td.innerHTML = before; }
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    };
+    input.onblur = () => finish(true);
+  }
+  view.onclick = (e) => { const b = e.target.closest('.cellbtn'); if (b) startEdit(b.closest('td')); };
+  view.ondblclick = (e) => { const td = e.target.closest('td[data-f]'); if (td) startEdit(td); };
   const nav = (patch) => { const p = { ...params, ...patch }; delete p.page; delete p.cursor; delete p.cdir; go('/library', p); };
   $$('.filters select').forEach((s) => (s.onchange = () => nav({ [s.dataset.key]: s.value })));
   const keyOf = { author: 'authorIs', keyword: 'keywordIs', tag: 'tagIs' };

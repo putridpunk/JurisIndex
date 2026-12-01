@@ -6,14 +6,14 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const daysTo = (iso) => Math.round((Date.parse(iso + 'T00:00:00') - Date.parse(today() + 'T00:00:00')) / 864e5);
 const when = (iso, kind) => { const n = daysTo(iso); const r = kind === 'voltar a ver'; return n < 0 ? `${r ? 'passou' : 'terminou'} há ${plural(-n, 'dia', 'dias')}` : n === 0 ? (r ? 'é hoje' : 'termina hoje') : n === 1 ? (r ? 'é amanhã' : 'termina amanhã') : `faltam ${n} dias`; };
 
-export default async function deadlines({ live }) {
+export default async function deadlines({ params, live }) {
   const [list, rem] = await Promise.all([api('/deadlines'), api('/reminders').catch(() => ({ available: false }))]);
   if (!live()) return;
   const open = list.filter((x) => !x.done), done = list.filter((x) => x.done);
   const row = (x) => {
     const n = daysTo(x.date);
     const cls = x.done ? '' : n < 0 ? 'overdue' : n <= 7 ? 'soon' : '';
-    return `<div class="item rowitem dl ${cls}"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div>
+    return `<div class="item rowitem dl ${cls}" data-vt="dl${x.id}"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div>
       <div class="m"><b>${esc(fmtDate(x.date))}</b> (${WEEK[new Date(x.date + 'T12:00:00').getDay()]}) · ${esc(x.kind)}${x.done ? ' · concluído' : ' · ' + when(x.date, x.kind)}
       ${x.docId ? ` · <a href="#/doc/${x.docId}">${esc(x.docTitle)}</a>` : ''}${x.collectionName ? ' · ' + esc(x.collectionName) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
       <button class="btn sm" data-done="${x.id}" data-v="${x.done ? 0 : 1}">${x.done ? 'Reabrir' : 'Marcar como cumprido'}</button>
@@ -64,4 +64,5 @@ export default async function deadlines({ live }) {
       };
     } catch (err) { out.innerHTML = `<div class="notice err">${esc(err.message)}</div>`; }
   };
+  if (params.novo) { history.replaceState(null, '', '#/prazos'); $('#newDl').click(); } // vindo de «Ir para…»
 }

@@ -1,4 +1,4 @@
-import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember, getSettings } from '../core.js';
+import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember, getSettings, jsonOpts, refresh, toast } from '../core.js';
 import { docList, newsLink } from '../components.js';
 
 const DAY = 864e5;
@@ -21,6 +21,20 @@ export default async function dashboard({ live }) {
     s.ocrActive ? `<div class="notice info">A ler o texto de ${plural(s.ocrActive, 'documento digitalizado', 'documentos digitalizados')} (OCR) em segundo plano. Pode continuar a trabalhar. <a href="#/library?ocr=needed">Ver</a></div>` : '',
     s.ocrNeeded ? `<div class="notice warn">${plural(s.ocrNeeded, 'documento não tem', 'documentos não têm')} texto pesquisável (digitalizados). <a class="btn sm" href="#/manutencao">Aplicar OCR</a> <a href="#/library?ocr=needed">Ver quais</a></div>` : '',
   ].join('');
+  // «primeiros passos»: uma lista curta que se vai riscando sozinha e desaparece quando está completa
+  const steps = [
+    { done: s.total > 0, label: 'Adicionar o primeiro documento', hint: 'o JurisIndex lê o texto e sugere os dados da ficha', href: '#/upload' },
+    { done: hist.length > 0, label: 'Pesquisar uma palavra', hint: 'procura nos títulos, nas notas e dentro dos documentos', href: '#/search' },
+    { done: (f.categories?.length || 0) + (f.tags?.length || 0) > 0, label: 'Organizar com categorias ou etiquetas', hint: 'na ficha de cada documento', href: '#/organizar' },
+    { done: s.collections.length > 0, label: 'Criar uma coleção para um processo', hint: 'junta documentos de assuntos diferentes', href: '#/colecoes?novo=1' },
+    { done: !!s.lastBackup, label: 'Fazer uma cópia de segurança', hint: 'protege a biblioteca se o computador avariar', href: '#/manutencao' },
+    { done: !!set.tutorialDone, label: 'Ver o tutorial', hint: 'cerca de 3 minutos', href: '#/ajuda' },
+  ];
+  const stepsDone = steps.filter((x) => x.done).length;
+  const checklist = !set.checklistHidden && stepsDone < steps.length ? `<section class="card checklist" aria-labelledby="ckH">
+      <div class="section-title"><h2 id="ckH">Primeiros passos <span class="muted">(${stepsDone} de ${steps.length})</span></h2><button class="btn sm" id="ckHide" type="button">Esconder esta lista</button></div>
+      <div class="ck-bar" role="progressbar" aria-label="Primeiros passos concluídos" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${stepsDone}"><span style="width:${Math.round((stepsDone / steps.length) * 100)}%"></span></div>
+      <ol class="ck-list">${steps.map((x) => `<li class="${x.done ? 'done' : ''}"><span class="ck-mark" aria-hidden="true">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)} <span class="sr">(feito)</span></span>` : `<span><a href="${x.href}">${esc(x.label)}</a> <span class="muted">— ${esc(x.hint)}</span></span>`}</li>`).join('')}</ol></section>` : '';
   view.innerHTML = `
     <section class="hero">
       <h1>A sua biblioteca jurídica</h1>
@@ -33,6 +47,7 @@ export default async function dashboard({ live }) {
       </div>
     </section>
     ${notices}
+    ${checklist}
     ${s.total ? '' : `<div class="card empty"><h2>A biblioteca está vazia</h2><p>Comece por adicionar o primeiro documento: o JurisIndex lê o texto e sugere os dados da ficha.</p><a class="btn primary lg" href="#/upload">Adicionar documento</a></div>`}
     ${s.total ? `<div class="dash">
       <section><div class="section-title"><h2>Adicionados recentemente</h2><a href="#/library?sort=added&order=desc">Ver todos</a></div>${docList(s.recent, 'Ainda sem documentos.', (d) => [d.nature, d.author, 'adicionado a ' + fmtTs(d.createdAt)])}</section>
@@ -47,5 +62,7 @@ export default async function dashboard({ live }) {
       <section class="wide"><div class="section-title"><h2>Por natureza do documento</h2></div>
         <div class="linkgrid">${s.byNature.map((n) => `<a href="#/library${n.nature === 'Sem classificação' ? '' : '?' + qs({ natureIs: n.nature })}"><span>${esc(n.nature)}</span><b>${n.n}</b></a>`).join('')}</div></section>
     </div>` : ''}`;
+  const hide = $('#ckHide');
+  if (hide) hide.onclick = async () => { try { await api('/settings', jsonOpts('PUT', { checklistHidden: true })); await getSettings(true); toast('Lista escondida. Pode voltar a mostrá-la em «Ajuda e tutorial».'); refresh(); } catch (e) { toast(e.message, true); } };
   $('#heroForm').onsubmit = (e) => { e.preventDefault(); const q = $('#heroQ').value.trim(); remember(q); go('/search', { q }); };
 }

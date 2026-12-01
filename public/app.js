@@ -87,7 +87,7 @@ async function route() {
       on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     });
     $('#topQ').value = path === '/search' ? params.q || '' : '';
-    view.onclick = null;
+    view.onclick = null; view.ondblclick = null;
     try {
       await fn({ params, args: m.slice(1), live: () => my === token });
     } catch (e) {
@@ -109,7 +109,15 @@ async function route() {
 }
 
 // refresh() redesenha a página atual sem saltar para o topo
-hooks.refresh = () => { hooks.keepScroll = true; return route(); };
+// os itens com data-vt (linhas, cartões) deslizam para o novo sítio em vez de saltarem
+const tagMoving = () => $$('[data-vt]').forEach((el) => { el.style.viewTransitionName = 'vt-' + el.dataset.vt.replace(/[^a-z0-9_-]/gi, '_'); });
+hooks.refresh = () => {
+  hooks.keepScroll = true;
+  if (!document.startViewTransition || document.documentElement.dataset.motion === 'reduce') return route();
+  tagMoving();
+  const t = document.startViewTransition(async () => { await route(); tagMoving(); });
+  return t.updateCallbackDone.catch(() => {});
+};
 window.addEventListener('hashchange', route);
 $('#topSearch').addEventListener('submit', (e) => {
   e.preventDefault();

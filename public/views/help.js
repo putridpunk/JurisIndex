@@ -1,4 +1,4 @@
-import { view, $, esc } from '../core.js';
+import { view, $, esc, api, jsonOpts, toast, getSettings } from '../core.js';
 import { startTutorial } from '../tutorial.js';
 import { SHORTCUTS } from '../shortcuts.js';
 
@@ -36,6 +36,8 @@ const FAQ = [
   ['Como encontro versões parecidas do mesmo documento?', `<p>Em <a href="#/duplicados">«Procurar documentos duplicados»</a>, a secção «Muito parecidos» analisa o texto de toda a biblioteca (a primeira vez demora) e mostra pares com mais de 80 % de semelhança. Pode ver as diferenças ou manter só um.</p>`],
   ['Como chego depressa a uma página ou a um documento?', `<p>Carregue em <kbd>Ctrl</kbd> + <kbd>K</kbd> (ou no botão «Ir para…» no topo) e escreva algumas letras: aparecem as páginas, as ações e os documentos que correspondem. Use as setas e Enter para abrir.</p>`],
   ['Enviei um documento para a lixeira sem querer. E agora?', `<p>Logo a seguir aparece um aviso com o botão «Desfazer». Se já o perdeu de vista, o documento está na <a href="#/lixeira">Lixeira</a> durante 30 dias.</p>`],
+  ['Posso corrigir um autor, uma natureza ou uma data sem abrir o documento?', `<p>Sim. Na tabela da <a href="#/library">biblioteca</a>, carregue no ✎ junto ao valor (ou faça duplo clique), escreva e carregue em Enter. Esc cancela. A data aceita AAAA, AAAA-MM ou AAAA-MM-DD.</p>`],
+  ['O que posso fazer a partir do «Ir para…»?', `<p>Além de saltar para páginas e documentos, pode criar um prazo, uma coleção ou uma cláusula, fazer uma cópia de segurança, verificar a biblioteca e exportar referências. Carregue em <kbd>Ctrl</kbd> + <kbd>K</kbd> e escreva o que quer fazer.</p>`],
   ['Posso usar inteligência artificial?', `<p>Opcionalmente, em «Manutenção», pode ligar um modelo que corre <b>neste computador</b> (programa Ollama). Nada sai do computador. As respostas podem ter erros: confirme sempre no documento.</p>`],
   ['Como cito um documento num trabalho?', `<p>Na ficha do documento, carregue em «Citar», escolha o estilo (NP 405, APA ou OSCOLA) e copie. Para uma lista de vários documentos, use «Bibliografia» na biblioteca, que pode imprimir ou levar para o Word.</p>`],
   ['Onde estão guardados os meus documentos?', `<p>Neste computador, numa pasta da aplicação. Nada é enviado para a internet. Se instalou a aplicação com o instalador, os dados ficam em «%LOCALAPPDATA%\\JurisIndex».</p>`],
@@ -48,11 +50,13 @@ export default async function help() {
     <div class="page-head"><div><h1>Ajuda e tutorial</h1><p>Respostas rápidas às perguntas mais comuns e o tutorial da aplicação.</p></div></div>
     <section class="card" style="margin-bottom:22px"><h2>Tutorial</h2>
       <p>Um passeio de cerca de 3 minutos pelas funções principais, passo a passo. Pode repeti-lo as vezes que quiser.</p>
-      <button class="btn primary lg" id="replayTutorial">Ver o tutorial</button></section>
+      <button class="btn primary lg" id="replayTutorial">Ver o tutorial</button>
+      <p class="hint" style="margin-top:14px">O painel inicial tem uma lista de «Primeiros passos» enquanto estes não estiverem todos feitos. <button class="btn sm" id="showChecklist" type="button">Mostrar a lista outra vez</button></p></section>
     <section><h2 style="margin-bottom:12px">Perguntas frequentes</h2>
       <div class="faq">${FAQ.map(([q, a]) => `<details class="card"><summary>${esc(q)}</summary><div class="faqbody">${a}</div></details>`).join('')}</div></section>
     <section style="margin-top:26px"><h2 style="margin-bottom:12px">Atalhos de teclado</h2>
       <p class="hint">Carregue em <kbd>?</kbd> em qualquer página para ver esta lista. Os atalhos de uma tecla só funcionam quando não está a escrever e podem ser desligados em «Acessibilidade e leitura».</p>
       <div class="card"><dl class="kv">${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join('')}</dl></div></section>`;
   $('#replayTutorial').onclick = () => startTutorial(0);
+  $('#showChecklist').onclick = async () => { try { await api('/settings', jsonOpts('PUT', { checklistHidden: false })); await getSettings(true); toast('A lista volta a aparecer no painel inicial, até estar completa.'); } catch (e) { toast(e.message, true); } };
 }

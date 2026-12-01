@@ -1,12 +1,12 @@
 import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, invalidate, download } from '../core.js';
 
-export default async function collections({ live }) {
+export default async function collections({ params, live }) {
   const list = await api('/collections');
   if (!live()) return;
   view.innerHTML = `
     <div class="page-head"><div><h1>Coleções</h1><p>Agrupe documentos por processo, cliente ou tema. Um documento pode estar em várias coleções e continuar na sua categoria.</p></div>
       <div class="actions"><button class="btn accent" id="newCol">Nova coleção</button></div></div>
-    ${list.length ? `<div class="list">${list.map((c) => `<div class="item rowitem">
+    ${list.length ? `<div class="list">${list.map((c) => `<div class="item rowitem" data-vt="co${c.id}">
         <a class="grow" href="#/library?collection=${c.id}"><div class="t">${esc(c.name)}</div><div class="m">${plural(c.n, 'documento', 'documentos')}${c.description ? ' · ' + esc(c.description) : ''}</div></a>
         <a class="btn sm" href="#/library?collection=${c.id}">Abrir</a>
         <a class="btn sm" href="#/cronologia?collection=${c.id}">Cronologia</a>
@@ -40,4 +40,5 @@ export default async function collections({ live }) {
     const c = list.find((x) => String(x.id) === b.dataset.del);
     if (await confirmDlg(`Apagar a coleção “${c.name}”?`, 'Só a coleção é apagada. Os documentos continuam na biblioteca.', 'Apagar coleção')) save(async () => { await api('/collections/' + c.id, { method: 'DELETE' }); toast('Coleção apagada.'); });
   }));
+  if (params.novo) { history.replaceState(null, '', '#/colecoes'); $('#newCol').click(); } // vindo de «Ir para…»
 }

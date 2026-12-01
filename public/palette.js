@@ -2,7 +2,8 @@
  * Paleta de comandos («Ir para…», Ctrl + K): saltar para qualquer página, ação ou documento escrevendo algumas letras.
  * Padrão «combobox» com lista: setas para escolher, Enter para abrir, Esc para fechar.
  */
-import { $, $$, esc, api, qs, go, fmtDate } from './core.js';
+import { $, $$, esc, api, qs, go, fmtDate, jsonOpts, toast, download, plural, refresh, closeAnimated } from './core.js';
+import { deadlineDialog } from './components.js';
 import { norm } from './norm.js';
 import { openA11yDialog } from './a11y.js';
 import { showShortcuts } from './shortcuts.js';
@@ -14,7 +15,23 @@ let dlg, input, list, items = [], active = 0, timer = 0, seq = 0;
 function staticItems() {
   const pages = $$('.sidebar nav a[href^="#/"]').map((a) => ({ label: a.textContent.trim(), hint: 'Página', run: () => { location.hash = a.getAttribute('href'); } }));
   const actions = [
-    { label: 'Acessibilidade e leitura', hint: 'Ação', run: () => openA11yDialog() },
+    { label: 'Novo prazo', kw: 'lembrete audiência data limite', hint: 'Ação', run: async () => {
+      const v = await deadlineDialog();
+      if (!v) return;
+      try { await api('/deadlines', jsonOpts('POST', v)); toast('Prazo guardado.'); location.hash.startsWith('#/prazos') ? refresh() : go('/prazos'); } catch (e) { toast(e.message, true); }
+    } },
+    { label: 'Nova coleção', kw: 'processo pasta grupo', hint: 'Ação', run: () => go('/colecoes', { novo: 1 }) },
+    { label: 'Nova cláusula ou modelo', kw: 'modelo peça texto', hint: 'Ação', run: () => go('/clausulas', { novo: 1 }) },
+    { label: 'Fazer cópia de segurança', kw: 'backup guardar zip', hint: 'Ação', run: () => { download('/api/backup'); toast('A cópia de segurança vai ser descarregada. Guarde o ficheiro num local seguro.'); } },
+    { label: 'Verificar a biblioteca', kw: 'integridade problemas ficheiros', hint: 'Ação', run: async () => {
+      toast('A verificar a biblioteca…');
+      try { const r = await api('/integrity/check', jsonOpts('POST', {})); r.problems ? toast(`${plural(r.problems, 'problema encontrado', 'problemas encontrados')}. Veja os detalhes em Manutenção.`, true) : toast('Tudo em ordem: nenhum problema encontrado.'); } catch (e) { toast(e.message, true); }
+    } },
+    { label: 'Exportar referências (BibTeX)', kw: 'bib zotero bibliografia', hint: 'Ação', run: () => download('/api/export?format=bibtex') },
+    { label: 'Exportar referências (RIS)', kw: 'ris endnote mendeley', hint: 'Ação', run: () => download('/api/export?format=ris') },
+    { label: 'Exportar referências (folha de cálculo)', kw: 'csv excel', hint: 'Ação', run: () => download('/api/export?format=csv') },
+    { label: 'Importar referências (BibTeX ou RIS)', kw: 'zotero mendeley endnote', hint: 'Página', run: () => go('/upload') },
+    { label: 'Acessibilidade e leitura', kw: 'letra tamanho tema escuro dislexia', hint: 'Ação', run: () => openA11yDialog() },
     { label: 'Atalhos de teclado', hint: 'Ação', run: () => showShortcuts() },
     { label: 'Repetir o tutorial', hint: 'Ação', run: () => startTutorial(0) },
     { label: 'Pesquisa avançada', hint: 'Página', run: () => go('/search') },
@@ -45,7 +62,7 @@ function render() {
 
 async function update() {
   const q = input.value;
-  const base = staticItems().map((x) => ({ ...x, s: score(x.label, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, q.trim() ? 6 : 12);
+  const base = staticItems().map((x) => ({ ...x, s: Math.max(score(x.label, q), x.kw ? score(x.kw, q) - 1 : 0) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, q.trim() ? 6 : 12);
   items = base;
   active = 0;
   render();
@@ -68,13 +85,12 @@ async function update() {
 function choose(i) {
   const it = items[i];
   if (!it) return;
-  dlg.close();
-  setTimeout(() => it.run(), 0); // depois de fechar, para a ação poder abrir a sua própria janela
+  closeAnimated(dlg, '', () => it.run()); // depois de fechar, para a ação poder abrir a sua própria janela
 }
 
 export function openPalette() {
   if (!dlg) return;
-  if (dlg.open) { dlg.close(); return; }
+  if (dlg.open) { closeAnimated(dlg); return; }
   if (document.querySelector('dialog[open]')) return; // não por cima de outra janela
   input.value = '';
   dlg.showModal();
@@ -100,7 +116,8 @@ export function initPalette() {
     else if (e.key === 'Enter') { e.preventDefault(); choose(active); }
   });
   list.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) choose(+li.dataset.i); });
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // clicar fora fecha
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) closeAnimated(dlg); }); // clicar fora fecha
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeAnimated(dlg); }); // Esc
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
   });
