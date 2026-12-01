@@ -33,6 +33,11 @@ export async function placeFile(src, sha, ext, { copy = false } = {}) {
   else await fsp.rename(src, dest);
   return { storedName, reused: false };
 }
+/** Um anexo herda do e-mail o que lhe falta: a data e a origem («Anexo do e-mail …»). */
+export function inheritFromEmail(meta, parent) {
+  if (!parent) return meta;
+  return { ...meta, date: meta.date || parent.date || '', source: meta.source || `Anexo do e-mail «${String(parent.subject || '').slice(0, 120)}»` };
+}
 export const DATE_RE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
 /** Valida o ficheiro, extrai o texto (numa worker thread) e sugere os metadados. */
@@ -58,14 +63,14 @@ export async function importPath(filePath, fileName, rel, opts) {
     }
 
     const x = await extractPool.run('extract', { path: filePath, ext });
-    const s = suggestMetadata(x.text, x.info, fileName);
+    const s = inheritFromEmail(suggestMetadata(x.text, x.info, fileName), opts.parent);
     const parts = rel.split('/');
     const folder = parts.length > 1 ? parts[parts.length - 2] : '';
     const meta = opts.cleanMeta({
       ...s,
       title: s.title || fileName.replace(/\.[^.]+$/, ''),
       date: DATE_RE.test(s.date) ? s.date : '',
-      tags: opts.tag ? [opts.tag] : [],
+      tags: [...(opts.tag ? [opts.tag] : []), ...(opts.parent ? ['anexo'] : [])],
       category: opts.folderCategory ? folder : '',
     });
     const { storedName, reused } = await placeFile(filePath, sha, ext, { copy: opts.copy });
@@ -85,7 +90,7 @@ export async function importPath(filePath, fileName, rel, opts) {
     for (const a of x.attachments || []) {
       const tmp = path.join(TMP_DIR, crypto.randomBytes(16).toString('hex'));
       await fsp.writeFile(tmp, a.buffer);
-      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, copy: false, tag: opts.tag });
+      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
       if (r.status === 'imported') attached++;
     }
     return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached };

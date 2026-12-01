@@ -94,7 +94,7 @@ export default async function maintenance({ live }) {
         <p class="hint" style="margin-top:14px">Nos documentos, os diplomas citados têm ligações para o Diário da República e para o EUR-Lex. A aplicação <b>não</b> verifica sozinha se um diploma foi revogado: confirme sempre no site oficial.</p></section>
 
       <section class="card"><h2>Ferramentas</h2>
-        <p><b>Reanalisar PDF antigos.</b> Recupera os números de página nos PDF importados por versões anteriores.</p>
+        <p><b>Reanalisar PDF antigos.</b> Lê outra vez o texto dos PDF: recupera os números de página de versões anteriores e passa a ler as páginas em colunas pela ordem certa. Os documentos lidos por OCR não são alterados.</p>
         <div class="actions"><button class="btn" id="bReextract">${jobs.reextract.running ? `A reanalisar… ${jobs.reextract.done} de ${jobs.reextract.total}` : 'Reanalisar PDF'}</button></div>
         <p style="margin-top:18px"><b>Reconstruir o índice das fichas.</b> Use só se a pesquisa por título, autor ou palavras-chave parecer desatualizada.</p>
         <div class="actions"><button class="btn" id="bReindex">Reconstruir índice</button></div>

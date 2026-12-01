@@ -109,3 +109,50 @@ test('vigência dos diplomas: registo manual com data, validação e remoção',
   assert.equal((await j('/api/diploma-checks?key=decreto-lei:47344:1966', { method: 'DELETE' })).status, 204);
   assert.equal(store.getDiplomaCheck('decreto-lei:47344:1966'), null);
 });
+
+test('desenhos à mão livre: validação, exportação para o PDF e remoção', async () => {
+  const f = new FormData();
+  f.append('files', new Blob([await pdfBuffer()]), 'desenho.pdf');
+  const u = (await j('/api/uploads', { method: 'POST', body: f })).body[0];
+  const doc = (await send('POST', '/api/documents', { uploadId: u.uploadId, ...u.suggestions, title: 'PDF com desenho' })).body;
+  const url = `/api/documents/${doc.id}/drawings`;
+  assert.equal((await send('POST', url, { page: 1, points: [[0.1, 0.1]] })).status, 400, 'um ponto só não é um traço');
+  assert.equal((await send('POST', url, { page: 0, points: [[0.1, 0.1], [0.2, 0.2]] })).status, 400, 'página inválida');
+  assert.equal((await send('POST', url, { page: 1, points: [[0.1, 0.1], [9, 9]] })).status, 400, 'pontos fora da página são descartados');
+  const ok = await send('POST', url, { page: 1, color: 'vermelho', width: 'grossa', points: [[0.1, 0.1], [0.3, 0.2], [0.5, 0.4]] });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.color, 'vermelho');
+  assert.equal((await send('POST', url, { page: 2, color: 'inexistente', points: [[0.1, 0.1], [0.2, 0.2]] })).body.color, 'preto', 'cor desconhecida → preto');
+  assert.equal((await j(url)).body.length, 2);
+  const r = await fetch(base + `/api/documents/${doc.id}/annotated.pdf`);
+  assert.equal(r.status, 200, 'só com desenhos já se pode exportar');
+  const out = await PdfLib.load(Buffer.from(await r.arrayBuffer()));
+  assert.equal(out.getPageCount(), 2);
+  assert.equal((await j(`/api/drawings/${ok.body.id}`, { method: 'DELETE' })).status, 204);
+  assert.equal((await j(url)).body.length, 1);
+  assert.equal((await j('/api/documents/99999/drawings')).status, 404);
+});
+
+test('reanálise de PDF: refaz o texto lido em ordem errada, sem tocar nos lidos por OCR', async () => {
+  const cols = await new Promise((resolve) => {
+    const d = new PDFDocument({ margin: 40 }), chunks = [];
+    d.on('data', (c) => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks)));
+    d.fontSize(10);
+    for (let i = 0; i < 14; i++) {
+      d.text(`Esquerda ${i + 1} lorem ipsum dolor sit`, 40, 60 + i * 16, { width: 220, lineBreak: false });
+      d.text(`Direita ${i + 1} amet consectetur elit`, 320, 60 + i * 16, { width: 220, lineBreak: false });
+    }
+    d.end();
+  });
+  const f = new FormData();
+  f.append('files', new Blob([cols]), 'colunas.pdf');
+  const u = (await j('/api/uploads', { method: 'POST', body: f })).body[0];
+  const doc = (await send('POST', '/api/documents', { uploadId: u.uploadId, ...u.suggestions, title: 'Duas colunas' })).body;
+  const store = await import('../src/db.js');
+  const { reextractAll, reextract } = await import('../src/jobs.js');
+  store.setPages(doc.id, ['Esquerda 1 Direita 1 texto antigo misturado e fora de ordem com bastantes palavras'], { ocrStatus: '' }); // como numa versão antiga
+  assert.ok(await reextractAll());
+  for (let i = 0; i < 100 && reextract.running; i++) await new Promise((r) => setTimeout(r, 100));
+  const page = store.getPages(doc.id)[0];
+  assert.ok(page.indexOf('Esquerda 14') < page.indexOf('Direita 1 '), page.slice(0, 120));
+});

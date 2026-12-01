@@ -27,7 +27,8 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 
 ## O que faz
 
-- **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML e MSG, com os anexos) e imagens (JPG/PNG/WEBP/BMP); **digitalização direta** com o scanner (Windows). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
+- **Texto fiel em PDF com colunas:** a extração lê pela posição das palavras: páginas em duas ou três colunas (acórdãos, artigos) são lidas coluna a coluna, as tabelas simples ficam com as células separadas por «|» e as palavras cortadas no fim da linha voltam a juntar-se. Para aplicar a PDF já importados, use «Reanalisar PDF» em Manutenção.
+- **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML e MSG, com os anexos; a importação de pastas mantém a **data do e-mail**, marca a natureza «E-mail» e os anexos herdam a data e ficam com a etiqueta «anexo») e imagens (JPG/PNG/WEBP/BMP); **digitalização direta** com o scanner (Windows). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
 - **Pesquisa:** título, autor, palavras-chave, natureza, descrição, notas e texto integral; ignora maiúsculas e acentos, aceita singular/plural, frases entre aspas e filtros; **"Quis dizer…?"** corrige gralhas com o vocabulário da biblioteca; favorece palavras que aparecem juntas. Os resultados indicam a **página** do PDF.
 - **OCR** (português, inglês, francês, espanhol): lê documentos digitalizados e imagens em segundo plano, endireita páginas tortas e ignora páginas em branco.
 - **Organização:** categorias, etiquetas, palavras-chave, coleções, favoritos, notas privadas, pesquisas guardadas, **revisão guiada** dos documentos importados, **histórico de alterações** de cada ficha.
@@ -38,7 +39,7 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 - **Filtros por tribunal, relator e ano** (reconhecidos no texto dos acórdãos), colunas da tabela à escolha e **etiquetas com cor**.
 - **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado (o EUR-Lex bloqueia robôs e o Diário da República é uma página dinâmica): em vez disso, **regista a vigência que a pessoa confirmou**, com a data, e avisa quando passam mais de 6 meses.
 - **Assistente de IA local (opcional):** resumos e perguntas sobre um documento através do Ollama, só em endereços do próprio computador; desligado por omissão.
-- **Realces no PDF:** «Descarregar PDF com realces» cria uma cópia com as zonas realçadas e os comentários (o original não muda). e **verificação de integridade** da biblioteca, com reparações seguras.
+- **Realces e desenho no PDF:** além de realçar texto, pode **desenhar à mão livre** (várias cores e espessuras, borracha e «Desfazer traço»); «Descarregar PDF com realces» cria uma cópia com realces, comentários e desenhos (o original não muda). Os desenhos ficam na biblioteca e nas cópias de segurança, mas não vão nos pacotes de partilha. e **verificação de integridade** da biblioteca, com reparações seguras.
 - **Atualização automática** (opcional): descarrega o instalador do GitHub, confere o SHA-256 publicado e só o abre depois de a pessoa confirmar e de a aplicação fechar.
 - **Citações** (NP 405, APA, OSCOLA), **bibliografia** de uma coleção (imprimir, copiar ou Word) e exportação de referências (CSV, BibTeX, RIS).
 - **Partilha** com um colega: pacote `.jurisindex` (documentos, fichas, notas, excertos, texto já lido) importável noutra instalação, sem duplicar.

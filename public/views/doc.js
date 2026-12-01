@@ -7,8 +7,8 @@ import { officialLinks } from '../official.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
-  const [d, f, rel, links, ann, arts, sim, settings, dls] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
-    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`)]);
+  const [d, f, rel, links, ann, arts, sim, settings, dls, drw] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
+    api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`), api(`/documents/${id}/drawings`).catch(() => [])]);
   const matches = params.q ? await api(`/documents/${id}/matches?${qs({ q: params.q })}`) : [];
   if (!live()) return;
 
@@ -68,7 +68,7 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bExp">Exportar referência</button>
         <button class="btn" id="bShare">Partilhar (pacote)</button>
         <button class="btn" id="bCompare">Comparar com outro documento…</button>
-        ${d.ext === 'pdf' && ann.some((a) => a.page > 0 && (a.rects?.length || a.note)) ? '<button class="btn" id="bAnnPdf">Descarregar PDF com realces</button>' : ''}
+        ${d.ext === 'pdf' && (drw.length || ann.some((a) => a.page > 0 && (a.rects?.length || a.note))) ? '<button class="btn" id="bAnnPdf">Descarregar PDF com realces</button>' : ''}
         ${inTrash ? '' : '<button class="btn danger" id="bDel">Enviar para a lixeira</button>'}
         <input type="file" id="repPick" class="sr" accept=".pdf,.docx,.doc,.txt" aria-label="Escolher o novo ficheiro">
       </div>`;
@@ -284,7 +284,9 @@ export default async function docView({ params, args, live }) {
   if (d.ext === 'pdf') {
     mountPdfViewer($('#viewerHost'), {
       url: `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}`, page: +params.page || +sessionStorage.getItem(`jx.pdf.${id}`) || 1, query: params.q || '',
-      annotations: ann, onHighlight: saveHighlight, onPage: (n) => sessionStorage.setItem(`jx.pdf.${id}`, n),
+      annotations: ann, drawings: drw, onHighlight: saveHighlight,
+      onStroke: async (s) => { try { return await api(`/documents/${id}/drawings`, jsonOpts('POST', s)); } catch (e) { toast(e.message, true); throw e; } },
+      onDeleteStroke: async (sid) => { try { await api(`/drawings/${sid}`, { method: 'DELETE' }); } catch (e) { toast(e.message, true); throw e; } }, onPage: (n) => sessionStorage.setItem(`jx.pdf.${id}`, n),
     }).then((c) => { if (live()) viewerCtl = c; else c.destroy(); }).catch(() => {
       if (live()) $('#viewerHost').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${pdfSrc(+params.page || 0)}"></iframe>`;
     });

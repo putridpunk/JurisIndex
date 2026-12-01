@@ -19,6 +19,8 @@ function loadLib() {
   return libPromise;
 }
 
+const PEN = { preto: '#1a1a1a', vermelho: '#d91a1a', azul: '#1a59d9', verde: '#1a9940', amarelo: 'rgba(255,214,0,.55)' };
+const PEN_WIDTH = { fina: 0.0025, media: 0.005, grossa: 0.011 }; // fração da largura da página (igual ao PDF exportado)
 const COLORS = { amarelo: 'rgba(255, 214, 0, .45)', verde: 'rgba(60, 200, 90, .4)', azul: 'rgba(60, 140, 255, .38)', rosa: 'rgba(255, 90, 160, .38)' };
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
@@ -46,7 +48,12 @@ export async function mountPdfViewer(host, opts) {
     <form class="pdfv-find" data-a="find"><label class="sr" for="pdfq">Procurar neste documento</label><input id="pdfq" type="search" placeholder="Procurar neste documento" autocomplete="off">
       <button class="btn sm">Procurar</button><button type="button" class="btn sm" data-a="mprev" disabled>Anterior</button><button type="button" class="btn sm" data-a="mnext" disabled>Seguinte</button><span class="pdfv-count" aria-live="polite" data-a="count"></span></form>
     <span class="pdfv-hl"><label class="sr" for="pdfcolor">Cor do realce</label><select id="pdfcolor" data-a="color">${Object.keys(COLORS).map((c) => `<option>${c}</option>`).join('')}</select>
-      <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button></span>`;
+      <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button></span>
+    <span class="pdfv-pen"><button type="button" class="btn sm" data-a="pen" aria-pressed="false">Desenhar</button>
+      <label class="sr" for="pencolor">Cor da caneta</label><select id="pencolor" data-a="pencolor" hidden>${Object.keys(PEN).map((c) => `<option>${c}</option>`).join('')}</select>
+      <label class="sr" for="penwidth">Espessura</label><select id="penwidth" data-a="penwidth" hidden><option value="fina">fina</option><option value="media" selected>média</option><option value="grossa">grossa</option></select>
+      <button type="button" class="btn sm" data-a="eraser" aria-pressed="false" hidden>Borracha</button>
+      <button type="button" class="btn sm" data-a="undo" hidden disabled>Desfazer traço</button></span>`;
   const body = el('div', 'pdfv-body');
   const thumbs = el('div', 'pdfv-thumbs');
   thumbs.hidden = true;
@@ -63,6 +70,9 @@ export async function mountPdfViewer(host, opts) {
   const sizes = new Map([[1, baseSize]]);
   let fit = true, scale = 1, current = 1;
   let annotations = opts.annotations || [];
+  let drawings = opts.drawings || [];
+  let tool = ''; // '' | 'pen' | 'eraser'
+  const mine = []; // ids dos traços feitos nesta sessão (para «Desfazer traço»)
   let matches = [], matchIdx = -1, query = '';
   const pages = new Map(); // n → { box, canvas, tl, hl, rendered }
   const texts = new Map(); // n → texto (para pesquisar)
@@ -105,13 +115,17 @@ export async function mountPdfViewer(host, opts) {
     const hl = el('div', 'pdfv-hlayer');
     const tl = el('div', 'textLayer');
     tl.style.setProperty('--scale-factor', vp.scale);
-    p.box.append(canvas, hl, tl);
+    const dl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    dl.setAttribute('class', 'pdfv-draw');
+    dl.setAttribute('aria-hidden', 'true');
+    p.box.append(canvas, hl, tl, dl);
     await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
     if (my !== p.token) return;
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: vp });
     await layer.render();
     if (my !== p.token) return;
-    Object.assign(p, { canvas, hl, tl, layer });
+    Object.assign(p, { canvas, hl, tl, layer, dl });
+    bindDraw(n);
     paint(n);
   }
   function unrender(n) {
@@ -120,7 +134,7 @@ export async function mountPdfViewer(host, opts) {
     p.token++;
     p.rendered = false;
     p.box.innerHTML = '';
-    p.canvas = p.hl = p.tl = p.layer = null;
+    p.canvas = p.hl = p.tl = p.layer = p.dl = null;
   }
 
   // só se desenham as páginas perto do ecrã; as distantes libertam memória
@@ -138,6 +152,7 @@ export async function mountPdfViewer(host, opts) {
   function paint(n) {
     const p = pages.get(n);
     if (!p?.hl) return;
+    paintDrawings(n);
     p.hl.innerHTML = '';
     const { w, h } = { w: p.box.clientWidth, h: p.box.clientHeight };
     for (const a of annotations) {
@@ -155,6 +170,91 @@ export async function mountPdfViewer(host, opts) {
       Object.assign(d.style, { left: r[0] * w + 'px', top: r[1] * h + 'px', width: r[2] * w + 'px', height: r[3] * h + 'px' });
       p.hl.append(d);
     });
+  }
+
+  /* ----- desenho à mão livre ----- */
+  const NS = 'http://www.w3.org/2000/svg';
+  const ptsAttr = (points, w, h) => points.map(([x, y]) => `${(x * w).toFixed(1)},${(y * h).toFixed(1)}`).join(' ');
+  function strokeEl(d, w, h) {
+    const e = document.createElementNS(NS, 'polyline');
+    e.setAttribute('points', ptsAttr(d.points, w, h));
+    e.setAttribute('fill', 'none');
+    e.setAttribute('stroke', PEN[d.color] || PEN.preto);
+    e.setAttribute('stroke-width', String(Math.max(1, PEN_WIDTH[d.width] * w)));
+    e.setAttribute('stroke-linecap', 'round');
+    e.setAttribute('stroke-linejoin', 'round');
+    return e;
+  }
+  function paintDrawings(n) {
+    const p = pages.get(n);
+    if (!p?.dl) return;
+    const w = p.box.clientWidth, h = p.box.clientHeight;
+    p.dl.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    p.dl.replaceChildren();
+    for (const d of drawings) {
+      if (d.page !== n) continue;
+      const e = strokeEl(d, w, h);
+      e.dataset.id = d.id;
+      p.dl.append(e);
+    }
+  }
+  function syncTool() {
+    const on = tool !== '';
+    pages.forEach((p) => { p.dl?.classList.toggle('on', on); p.dl?.classList.toggle('erase', tool === 'eraser'); });
+    q('pen').setAttribute('aria-pressed', String(on));
+    for (const a of ['pencolor', 'penwidth', 'eraser', 'undo']) q(a).hidden = !on;
+    q('eraser').setAttribute('aria-pressed', String(tool === 'eraser'));
+    q('undo').disabled = !mine.length;
+  }
+  async function removeStroke(id) {
+    try { await opts.onDeleteStroke?.(id); } catch { return; }
+    drawings = drawings.filter((d) => d.id !== id);
+    const k = mine.indexOf(id);
+    if (k >= 0) mine.splice(k, 1);
+    pages.forEach((_, n) => paintDrawings(n));
+    q('undo').disabled = !mine.length;
+  }
+  function bindDraw(n) {
+    const dl = pages.get(n)?.dl;
+    if (!dl) return;
+    dl.classList.toggle('on', tool !== '');
+    dl.classList.toggle('erase', tool === 'eraser');
+    let cur = null, live = null;
+    const pos = (e) => { const b = dl.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+    dl.addEventListener('pointerdown', (e) => {
+      if (tool === 'eraser') {
+        const t = e.target.closest?.('polyline');
+        if (t) removeStroke(+t.dataset.id);
+        return;
+      }
+      if (tool !== 'pen') return;
+      e.preventDefault();
+      dl.setPointerCapture(e.pointerId);
+      cur = { page: n, color: q('pencolor').value, width: q('penwidth').value, points: [pos(e)] };
+      live = strokeEl(cur, dl.clientWidth, dl.clientHeight);
+      dl.append(live);
+    });
+    dl.addEventListener('pointermove', (e) => {
+      if (!cur) return;
+      const pt = pos(e), last = cur.points.at(-1);
+      if (Math.hypot((pt[0] - last[0]) * dl.clientWidth, (pt[1] - last[1]) * dl.clientHeight) < 2) return; // ignora micro-movimentos
+      cur.points.push(pt);
+      live.setAttribute('points', ptsAttr(cur.points, dl.clientWidth, dl.clientHeight));
+    });
+    const end = async () => {
+      if (!cur) return;
+      const stroke = cur;
+      cur = null;
+      live?.remove();
+      live = null;
+      if (stroke.points.length < 2) stroke.points.push([stroke.points[0][0] + 0.0004, stroke.points[0][1]]); // um toque = um ponto
+      try {
+        const saved = await opts.onStroke?.(stroke);
+        if (saved?.id) { drawings.push(saved); mine.push(saved.id); paintDrawings(n); q('undo').disabled = false; }
+      } catch { /* a mensagem de erro é mostrada por quem guarda */ }
+    };
+    dl.addEventListener('pointerup', end);
+    dl.addEventListener('pointercancel', end);
   }
 
   // zonas dos resultados de pesquisa de uma página: percorre os pedaços de texto da camada de texto
@@ -303,6 +403,9 @@ export async function mountPdfViewer(host, opts) {
     if (!thumbs.hidden && !thumbsBuilt) buildThumbs();
     if (fit) setZoom(0, true);
   };
+  q('pen').onclick = () => { tool = tool ? '' : 'pen'; syncTool(); };
+  q('eraser').onclick = () => { tool = tool === 'eraser' ? 'pen' : 'eraser'; syncTool(); };
+  q('undo').onclick = () => { const id = mine.at(-1); if (id) removeStroke(id); };
   q('find').onsubmit = (e) => { e.preventDefault(); search(bar.querySelector('#pdfq').value); };
   q('mprev').onclick = () => step(-1);
   q('mnext').onclick = () => step(1);
@@ -315,6 +418,7 @@ export async function mountPdfViewer(host, opts) {
   return {
     goto: (n) => goto(n),
     search,
+    setDrawings(list) { drawings = list || []; pages.forEach((_, n) => paintDrawings(n)); },
     setAnnotations(list) { annotations = list || []; pages.forEach((_, n) => paint(n)); },
     get page() { return current; },
     destroy() { io.disconnect(); window.removeEventListener('resize', onResize); task.destroy?.(); host.innerHTML = ''; },

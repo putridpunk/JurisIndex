@@ -231,6 +231,16 @@ CREATE TABLE IF NOT EXISTS clauses (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS drawings (
+  id INTEGER PRIMARY KEY,
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL,
+  color TEXT NOT NULL,
+  width TEXT NOT NULL,
+  points TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drawings_doc ON drawings(doc_id, page);
 CREATE TABLE IF NOT EXISTS diploma_checks (
   key TEXT PRIMARY KEY,
   status TEXT NOT NULL,
@@ -887,6 +897,26 @@ export function links(id) {
      ORDER BY c.rowid LIMIT 25`).all(id).map((x) => ({ ...x, check: getDiplomaCheck(x.key) }));
   return { cites, citedBy, external };
 }
+
+/* ---------- desenhos à mão livre sobre as páginas do PDF ---------- */
+export const PEN_COLORS = ['preto', 'vermelho', 'azul', 'verde', 'amarelo'];
+export const PEN_WIDTHS = ['fina', 'media', 'grossa'];
+const MAX_DRAWINGS = 5000;
+export const listDrawings = (docId) =>
+  db.prepare('SELECT id, page, color, width, points FROM drawings WHERE doc_id = ? ORDER BY page, id').all(docId).map((d) => ({ ...d, points: JSON.parse(d.points) }));
+export function addDrawing(docId, d) {
+  const page = parseInt(d.page);
+  if (!(page >= 1 && page <= 100000)) throw new Error('Página inválida.');
+  const color = PEN_COLORS.includes(d.color) ? d.color : 'preto';
+  const width = PEN_WIDTHS.includes(d.width) ? d.width : 'media';
+  const pts = (Array.isArray(d.points) ? d.points : []).slice(0, 4000)
+    .filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= -0.05 && n <= 1.05)).map((p) => p.map((n) => Math.round(n * 1e4) / 1e4));
+  if (pts.length < 2) throw new Error('O traço é demasiado curto.');
+  if (db.prepare('SELECT count(*) AS n FROM drawings WHERE doc_id = ?').get(docId).n >= MAX_DRAWINGS) throw new Error('Este documento já tem o máximo de desenhos.');
+  const id = Number(db.prepare('INSERT INTO drawings (doc_id, page, color, width, points, created_at) VALUES (?,?,?,?,?,?)').run(docId, page, color, width, JSON.stringify(pts), now()).lastInsertRowid);
+  return { id, page, color, width, points: pts };
+}
+export const deleteDrawing = (id) => Number(db.prepare('DELETE FROM drawings WHERE id = ?').run(id).changes);
 
 /* ---------- vigência dos diplomas: registo manual (a aplicação não a verifica sozinha) ---------- */
 export const DIPLOMA_STATUS = ['em vigor', 'alterado', 'revogado'];

@@ -10,7 +10,7 @@ import { ptError } from './util.js';
 import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
 import { NATURES, suggestMetadata } from './suggest.js';
-import { analyzeFile, importPath, sha256File, rmFile, placeFile, DATE_RE } from './ingest.js';
+import { analyzeFile, importPath, sha256File, rmFile, placeFile, DATE_RE, inheritFromEmail } from './ingest.js';
 import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll, startBackground } from './jobs.js';
 import { streamBackup, restoreBackup, startAutoBackup } from './backup.js';
 import { getWatchConfig, setWatchConfig, scanOnce, watchStatus, startWatcher } from './watch.js';
@@ -155,6 +155,7 @@ async function processUploadMany(f, fileName) {
     const p = path.join(TMP_DIR, id);
     await fs.writeFile(p, a.buffer);
     const item = await processUpload({ path: p, filename: id, size: a.buffer.length }, a.name);
+    if (item.suggestions) item.suggestions = inheritFromEmail(item.suggestions, { subject: main.suggestions?.title || fileName, date: main.suggestions?.date });
     items.push({ ...item, attachmentOf: main.suggestions?.title || fileName });
   }
   return items;
@@ -367,7 +368,7 @@ app.get(
     try {
       if (row.ext === 'docx') body = await docxToHtml(file);
       else if (row.ext === 'txt') body = `<pre>${esc(decodeText(await fs.readFile(file)))}</pre>`;
-      else if (['doc', 'rtf', 'odt', 'html', 'htm', 'eml'].includes(row.ext)) body = paragraphs(store.getContent(row.id));
+      else if (['doc', 'rtf', 'odt', 'html', 'htm', 'eml', 'msg'].includes(row.ext)) body = paragraphs(store.getContent(row.id));
       else return res.redirect(`/api/documents/${row.id}/file`);
     } catch {
       throw httpErr(404, 'Não foi possível gerar a pré-visualização.');

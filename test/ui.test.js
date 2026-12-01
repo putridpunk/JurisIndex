@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import PDFDocument from 'pdfkit';
 
 process.env.JURIS_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'juris-ui-'));
 const DATA = process.env.JURIS_DATA;
@@ -69,3 +70,45 @@ for (const route of ROUTES) {
     await page.close();
   });
 }
+
+test('interface: desenhar à mão livre num PDF guarda o traço, mantém-no ao recarregar e permite apagá-lo', { skip, timeout: 90000 }, async () => {
+  const pdf = await new Promise((resolve) => {
+    const d = new PDFDocument(), chunks = [];
+    d.on('data', (c) => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks)));
+    d.fontSize(14).text('Página de teste para desenhar. A renda mensal é devida.'); d.end();
+  });
+  const f = new FormData();
+  f.append('files', new Blob([pdf]), 'desenho.pdf');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const doc = await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'PDF para desenhar' }) })).json();
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${doc.id}`);
+  await page.waitForSelector('.pdfv-page canvas', { timeout: 20000 });
+  await page.click('[data-a="pen"]');
+  assert.equal(await page.getAttribute('[data-a="pen"]', 'aria-pressed'), 'true');
+  const box = await (await page.$('.pdfv-draw.on')).boundingBox();
+  await page.mouse.move(box.x + 80, box.y + 200);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 80 + i * 15, box.y + 200 + Math.sin(i / 2) * 25);
+  await page.mouse.up();
+  await page.waitForSelector('.pdfv-draw polyline', { timeout: 10000 });
+  let saved = await (await fetch(base + `/api/documents/${doc.id}/drawings`)).json();
+  assert.equal(saved.length, 1);
+  assert.ok(saved[0].points.length >= 6 && saved[0].points.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1));
+  // o PDF exportado inclui o desenho
+  const out = await fetch(base + `/api/documents/${doc.id}/annotated.pdf`);
+  assert.equal(out.status, 200);
+  // recarregar: o traço continua lá
+  await page.reload();
+  await page.waitForSelector('.pdfv-draw polyline', { timeout: 20000 });
+  // borracha apaga
+  await page.click('[data-a="pen"]');
+  await page.click('[data-a="eraser"]');
+  const eb = await (await page.$('.pdfv-draw')).boundingBox();
+  const [px, py] = saved[0].points[3]; // um ponto do próprio traço (o centro da caixa do traço pode ficar fora dele)
+  await page.mouse.click(eb.x + px * eb.width, eb.y + py * eb.height);
+  await page.waitForFunction(() => !document.querySelector('.pdfv-draw polyline'), null, { timeout: 10000 });
+  saved = await (await fetch(base + `/api/documents/${doc.id}/drawings`)).json();
+  assert.equal(saved.length, 0);
+  await page.close();
+});

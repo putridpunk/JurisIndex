@@ -62,17 +62,18 @@ export function resumeOcr() {
 }
 export const ocrQueueLength = () => queue.length + active;
 
-/* ---------- reanálise de PDF (recupera os números de página em bibliotecas antigas) ---------- */
+/* ---------- reanálise de PDF (números de página de bibliotecas antigas e leitura por colunas) ---------- */
 export const reextract = { running: false, done: 0, total: 0 };
 
 export async function reextractAll() {
   if (reextract.running) return false;
-  const rows = store.db.prepare("SELECT id, stored_name, ocr_status FROM documents WHERE ext = 'pdf' AND paged = 0 AND deleted_at = ''").all();
+  const rows = store.db.prepare("SELECT id, stored_name, ocr_status, text_len FROM documents WHERE ext = 'pdf' AND deleted_at = '' AND ocr_status NOT IN ('done','pending','running')").all(); // o texto vindo de OCR não se refaz
   Object.assign(reextract, { running: true, done: 0, total: rows.length });
   (async () => {
     for (const r of rows) {
       try {
         const x = await extractPool.run('extract', { path: path.join(FILES_DIR, r.stored_name), ext: 'pdf' });
+        if (x.text.length < 20 && r.text_len >= 20) continue; // não troca texto bom por nada
         store.setPages(r.id, x.pages, { ocrStatus: r.ocr_status });
       } catch (e) {
         console.error('Reanálise falhou para', r.id, e.message);

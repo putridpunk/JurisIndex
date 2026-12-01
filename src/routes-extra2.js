@@ -82,12 +82,18 @@ export function mountExtra2(app, c) {
     const row = docOr404(id);
     if (row.ext !== 'pdf') throw httpErr(400, 'Só se podem exportar realces de documentos PDF.');
     const anns = store.listAnnotations(id).filter((a) => a.page > 0 && (a.rects.length || a.note));
-    if (!anns.length) throw httpErr(400, 'Este documento ainda não tem realces nem comentários com página.');
+    const drawings = store.listDrawings(id);
+    if (!anns.length && !drawings.length) throw httpErr(400, 'Este documento ainda não tem realces, comentários nem desenhos.');
     let out;
-    try { out = await annotatePdf(await fs.readFile(path.join(FILES_DIR, row.stored_name)), anns); } catch (e) { throw httpErr(422, 'Não foi possível criar o PDF com realces. Se o PDF estiver protegido, não é possível.'); }
+    try { out = await annotatePdf(await fs.readFile(path.join(FILES_DIR, row.stored_name)), anns, drawings); } catch (e) { throw httpErr(422, 'Não foi possível criar o PDF com realces. Se o PDF estiver protegido, não é possível.'); }
     const name = row.file_name.replace(/\.pdf$/i, '') + ' (com realces).pdf';
     res.set({ 'content-type': 'application/pdf', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }).send(Buffer.from(out.bytes));
   }));
+
+  /* ---------- desenhos à mão livre ---------- */
+  app.get('/api/documents/:id/drawings', (req, res) => { const id = idParam(req); docOr404(id); res.json(store.listDrawings(id)); });
+  app.post('/api/documents/:id/drawings', (req, res) => { const id = idParam(req); docOr404(id); res.status(201).json(tryMsg(() => store.addDrawing(id, req.body ?? {}))); });
+  app.delete('/api/drawings/:id', (req, res) => { store.deleteDrawing(idParam(req)); res.status(204).end(); });
 
   /* ---------- vigência dos diplomas (registo manual) ---------- */
   app.put('/api/diploma-checks', (req, res) => { tryMsg(() => store.setDiplomaCheck(req.body?.key, req.body?.status, req.body?.note)); res.json({ ok: true }); });

@@ -1,3 +1,4 @@
+import { layoutText } from './layout.js';
 import fs from 'node:fs/promises';
 import mammoth from 'mammoth';
 import JSZip from 'jszip';
@@ -121,7 +122,10 @@ async function parsePdf(filePath) {
       if (chars < MAX_CONTENT_CHARS) {
         const page = await pdf.getPage(i);
         const tc = await page.getTextContent();
-        for (const it of tc.items) t += it.str + (it.hasEOL ? '\n' : ' ');
+        let laid = null;
+        try { laid = layoutText(tc.items, page.view); } catch { /* usa a ordem original */ }
+        if (laid !== null && laid.trim()) t = laid;
+        else for (const it of tc.items) t += it.str + (it.hasEOL ? '\n' : ' ');
         page.cleanup();
         t = cleanText(t);
         chars += t.length;
@@ -214,6 +218,7 @@ export async function extractText(filePath, ext) {
         const m = ext === 'eml' ? parseEml(decodeText(await fs.readFile(filePath))) : parseMsg(await fs.readFile(filePath));
         text = [m.subject && `Assunto: ${m.subject}`, m.from && `De: ${m.from}`, m.to && `Para: ${m.to}`, m.date && `Data: ${m.date}`, '', m.text].filter((x) => x !== undefined).join('\n');
         info.title = m.subject; info.author = m.from; info.created = m.date;
+        info.email = { subject: m.subject || '', from: m.from || '', date: /^\d{4}-\d{2}-\d{2}$/.test(m.date || '') ? m.date : '' }; // a data do e-mail prevalece sobre as datas do texto
         // os anexos de tipos suportados passam a documentos separados (máximo 20, até 25 MB cada)
         attachments = (m.attachments || []).filter((a) => a.buffer?.length && a.buffer.length <= 25 * 1024 * 1024 && TYPES[(a.name.split('.').pop() || '').toLowerCase()]
           && !['eml', 'msg'].includes((a.name.split('.').pop() || '').toLowerCase())).slice(0, 20);

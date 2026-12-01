@@ -162,10 +162,10 @@ export function suggestMetadata(text, info = {}, fileName = '') {
   return {
     title,
     author,
-    nature,
+    nature: info.email ? 'E-mail' : nature, // um e-mail é sempre «E-mail», mesmo que fale de um contrato
     keywords,
     description: findDescription(lines, text),
-    date: findDate(headText) || info.created || '',
+    date: info.email?.date || findDate(headText) || info.created || '',
     source,
     keywordsFromDocument: !!kw,
     identifiers: analyzeLegal(text, { nature, title }).ids.map((i) => i.label),
