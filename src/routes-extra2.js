@@ -9,6 +9,7 @@ import { countDeadline } from './prazos.js';
 import { compareTexts } from './diff.js';
 import { ask, listModels, DEFAULT_URL } from './ai.js';
 import { checkUpdate, downloadInstaller } from './update.js';
+import { status as semStatus, indexLibrary, search as semSearch } from './semantic.js';
 import { annotatePdf } from './annotpdf.js';
 import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
 import { fillTemplate } from '../public/template.js';
@@ -172,6 +173,14 @@ export function mountExtra2(app, c) {
     }).send(docx ? await summaryDocx(s) : await summaryPdf(s));
   }));
 
+  /** Tudo o que se quer ter à mão numa audiência: documentos, prazos, passagens por categoria e fichas de decisão da coleção. */
+  app.get('/api/collections/:id/prep', (req, res) => {
+    const id = idParam(req);
+    const s = buildSummary(id, { notes: req.query.notes === '1' });
+    if (!s) throw httpErr(404, 'Coleção não encontrada.');
+    res.json({ ...s, decisions: store.listDecisions({ collection: id }) });
+  });
+
   /* ---------- documentos quase iguais ---------- */
   app.post('/api/duplicates/near/scan', requireLocal, wrap(async (req, res) => res.json({ started: await scanLibrary() })));
   app.get('/api/duplicates/near', (req, res) => res.json({ scan: { ...nearScan }, pairs: nearPairs() }));
@@ -250,6 +259,24 @@ export function mountExtra2(app, c) {
         doc: { title: row.title, author: row.author, nature: row.nature, paged: !!row.paged }, pages: store.getPages(id),
       }));
     } catch (e) { throw httpErr(422, ptError(e, 'O assistente não conseguiu responder.')); }
+  }));
+
+  /* ---------- pesquisa por significado (opcional, com o Ollama deste computador) ---------- */
+  const semCfg = () => ({ url: store.getSetting('aiUrl') || DEFAULT_URL, model: store.getSetting('aiEmbedModel') || '' });
+  const semOn = () => flag('aiEnabled') && !!semCfg().model;
+  app.get('/api/semantic/status', (req, res) => {
+    const { model } = semCfg();
+    res.json({ enabled: semOn(), model, ...semStatus(model) });
+  });
+  app.post('/api/semantic/index', requireLocal, (req, res) => {
+    if (!semOn()) throw httpErr(403, 'Ative o assistente e escolha o modelo da pesquisa por significado em Manutenção.');
+    res.json({ started: indexLibrary(semCfg()) });
+  });
+  app.get('/api/semantic/search', wrap(async (req, res) => {
+    if (!semOn()) throw httpErr(403, 'A pesquisa por significado está desligada. Pode ativá-la em Manutenção.');
+    const q = String(req.query.q ?? '').trim();
+    if (!q) throw httpErr(400, 'Escreva o que procura.');
+    try { res.json({ results: await semSearch(q, semCfg()) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
   }));
 
   /* ---------- novas versões (opcional) ---------- */

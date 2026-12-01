@@ -20,6 +20,7 @@ function staticItems() {
       if (!v) return;
       try { await api('/deadlines', jsonOpts('POST', v)); toast('Prazo guardado.'); location.hash.startsWith('#/prazos') ? refresh() : go('/prazos'); } catch (e) { toast(e.message, true); }
     } },
+    { label: 'Preparar audiência', kw: 'julgamento diligência processo painel ecrã', hint: 'Página', run: () => go('/audiencia') },
     { label: 'Nova coleção', kw: 'processo pasta grupo', hint: 'Ação', run: () => go('/colecoes', { novo: 1 }) },
     { label: 'Nova cláusula ou modelo', kw: 'modelo peça texto', hint: 'Ação', run: () => go('/clausulas', { novo: 1 }) },
     { label: 'Fazer cópia de segurança', kw: 'backup guardar zip', hint: 'Ação', run: () => { download('/api/backup'); toast('A cópia de segurança vai ser descarregada. Guarde o ficheiro num local seguro.'); } },

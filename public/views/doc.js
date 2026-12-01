@@ -4,6 +4,7 @@ import { excerptText, currentStyle } from './excerpts.js';
 import { metaFields, bindMetaFields, exportDialog, collectionDialog, citeDialog, pickDocument, deadlineDialog } from '../components.js';
 import { mountPdfViewer } from '../pdfviewer.js';
 import { officialLinks } from '../official.js';
+import { CATS, catOf, catOptions, catChip } from '../categories.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
@@ -23,10 +24,11 @@ export default async function docView({ params, args, live }) {
   };
   const saveHighlight = async (h) => {
     const v = await dialog({ title: 'Realçar e guardar excerto', text: `Página ${h.page}: «${h.quote.slice(0, 160)}${h.quote.length > 160 ? '…' : ''}»`, ok: 'Guardar realce',
-      fields: '<div class="field"><label for="hl_note">Comentário (opcional)</label><input id="hl_note" name="note" maxlength="500" autocomplete="off"></div>' });
+      fields: `<div class="field"><label for="hl_cat">Categoria</label><select id="hl_cat" name="color">${catOptions(h.color)}</select></div>
+        <div class="field"><label for="hl_note">Comentário (opcional)</label><input id="hl_note" name="note" maxlength="500" autocomplete="off"></div>` });
     if (!v) return;
     try {
-      await api(`/documents/${id}/annotations`, jsonOpts('POST', { kind: 'excerpt', page: h.page, quote: h.quote, rects: h.rects, color: h.color, note: v.note }));
+      await api(`/documents/${id}/annotations`, jsonOpts('POST', { kind: 'excerpt', page: h.page, quote: h.quote, rects: h.rects, color: v.color || h.color, note: v.note }));
       toast('Realce guardado como excerto.');
       refresh();
     } catch (e) { toast(e.message, true); }
@@ -222,11 +224,12 @@ export default async function docView({ params, args, live }) {
         <div class="grid2"><div class="field"><label for="annPage">Página${d.paged ? '' : ' (opcional)'}</label><input id="annPage" inputmode="numeric" value="${esc(params.page || '')}"></div>
           <div class="field"><label for="annNote">Comentário (opcional)</label><input id="annNote" maxlength="500"></div></div>
         <div class="actions"><button class="btn primary" type="submit">Guardar excerto</button><button class="btn" type="button" id="annNoteBtn">Guardar só como nota da página</button></div></form>
-        ${ann.length ? `<div class="annlist">${ann.map((a) => `<div class="annitem" data-ann="${a.id}">
-          ${a.kind === 'excerpt' ? `<blockquote>“${esc(a.quote)}”</blockquote>` : '<span class="tag-ocr">Nota</span>'}
+        ${ann.some((a) => a.kind === 'excerpt') ? `<div class="field annfilter"><label for="annCat">Mostrar excertos</label><select id="annCat"><option value="">Todas as categorias</option>${Object.entries(CATS).map(([c, l]) => `<option value="${c}">${l} (${ann.filter((a) => a.kind === 'excerpt' && catOf(a.color) === c).length})</option>`).join('')}</select></div>` : ''}
+        ${ann.length ? `<div class="annlist">${ann.map((a) => `<div class="annitem" data-ann="${a.id}" data-cat="${a.kind === 'excerpt' ? catOf(a.color) : ''}">
+          ${a.kind === 'excerpt' ? `${catChip(a.color)}<blockquote>“${esc(a.quote)}”</blockquote>` : '<span class="tag-ocr">Nota</span>'}
           ${a.note ? `<p>${a.kind === 'excerpt' ? '<b>Comentário:</b> ' : ''}${esc(a.note)}</p>` : ''}
           <div class="actions">${a.page ? `<span class="muted">Página ${a.page}</span>${d.paged ? `<button class="btn sm" data-gopage="${a.page}">Ir para a página</button>` : ''}` : ''}
-            ${a.kind === 'excerpt' ? `<button class="btn sm" data-copyann="${a.id}">Copiar com citação</button><button class="btn sm" data-clause="${a.id}">Guardar como cláusula</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
+            ${a.kind === 'excerpt' ? `<label class="sr" for="cat${a.id}">Categoria do excerto</label><select class="catsel" id="cat${a.id}" data-setcat="${a.id}">${catOptions(a.color)}</select><button class="btn sm" data-copyann="${a.id}">Copiar com citação</button><button class="btn sm" data-clause="${a.id}">Guardar como cláusula</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
 
     ${arts.length ? `<section class="related"><div class="section-title"><h2>Artigos citados neste documento</h2><a href="#/artigos">Ver todos</a></div>
       <div class="card"><div class="chips">${arts.map((a) => `<a class="chip" href="#/library?artigo=${encodeURIComponent(a.codeKey + '~' + a.art)}" title="Documentos que citam este artigo">${esc(a.codeLabel)}, art. ${esc(a.art.toUpperCase())}.º${a.n > 1 ? ' (×' + a.n + ')' : ''}</a>`).join('')}</div>
@@ -295,6 +298,15 @@ export default async function docView({ params, args, live }) {
   $('#annForm').onsubmit = (e) => { e.preventDefault(); addAnn('excerpt'); };
   $('#annNoteBtn').onclick = () => addAnn('note');
   $$('[data-gopage]').forEach((b) => (b.onclick = () => showPage(+b.dataset.gopage)));
+  // categorias dos excertos: filtrar a lista e mudar a categoria (muda também a cor do realce no PDF)
+  if ($('#annCat')) $('#annCat').onchange = (e) => $$('.annitem[data-cat]').forEach((it) => { it.hidden = !!e.target.value && it.dataset.cat !== e.target.value; });
+  $$('[data-setcat]').forEach((s) => (s.onchange = async () => {
+    const a = ann.find((x) => String(x.id) === s.dataset.setcat);
+    try {
+      await api('/annotations/' + a.id, jsonOpts('PUT', { page: a.page, quote: a.quote, note: a.note, color: s.value }));
+      toast('Categoria alterada para «' + CATS[s.value] + '».'); refresh();
+    } catch (e) { toast(e.message, true); }
+  }));
   $$('[data-copyann]').forEach((b) => (b.onclick = async () => {
     const a = ann.find((x) => String(x.id) === b.dataset.copyann);
     const t = excerptText({ ...a, title: d.title, author: d.author, nature: d.nature, date: d.date, source: d.source }, currentStyle());

@@ -11,6 +11,7 @@ export default async function collections({ params, live }) {
         <a class="btn sm" href="#/library?collection=${c.id}">Abrir</a>
         <a class="btn sm" href="#/cronologia?collection=${c.id}">Cronologia</a>
         <a class="btn sm" href="#/mapa?collection=${c.id}">Mapa</a>
+        <a class="btn sm" href="#/audiencia?collection=${c.id}" aria-label="Preparar audiência de ${esc(c.name)}">Preparar audiência</a>
         <button class="btn sm" data-sum="${c.id}" aria-label="Resumo de ${esc(c.name)}">Resumo (PDF ou Word)</button>
         <button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.name)}">Editar</button>
         <button class="btn sm danger" data-del="${c.id}" aria-label="Apagar ${esc(c.name)}">Apagar</button></div>`).join('')}</div>`

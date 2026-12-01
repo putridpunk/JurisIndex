@@ -254,6 +254,20 @@ CREATE TABLE IF NOT EXISTS decisions (
   norms TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS emb_docs (
+  doc_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  text_hash TEXT NOT NULL,
+  model TEXT NOT NULL,
+  n INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS embeddings (
+  doc_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  chunk INTEGER NOT NULL,
+  page INTEGER NOT NULL,
+  preview TEXT NOT NULL,
+  vec BLOB NOT NULL,
+  PRIMARY KEY (doc_id, chunk)
+);
 CREATE TABLE IF NOT EXISTS diploma_checks (
   key TEXT PRIMARY KEY,
   status TEXT NOT NULL,
@@ -1204,18 +1218,23 @@ export function addAnnotation(docId, a) {
     .run(docId, kind, Math.max(0, parseInt(a.page) || 0), quote, note, cleanRects(a.rects), HIGHLIGHT_COLORS.has(a.color) ? a.color : '', now()).lastInsertRowid);
 }
 export function updateAnnotation(id, a) {
-  return Number(db.prepare('UPDATE annotations SET page = ?, quote = ?, note = ? WHERE id = ?')
+  const n = Number(db.prepare('UPDATE annotations SET page = ?, quote = ?, note = ? WHERE id = ?')
     .run(Math.max(0, parseInt(a.page) || 0), String(a.quote ?? '').trim().slice(0, 8000), String(a.note ?? '').trim().slice(0, 4000), id).changes);
+  // a categoria (cor do realce) só muda se vier no pedido: quem edita só o texto não a apaga
+  if (n && 'color' in a && HIGHLIGHT_COLORS.has(a.color)) db.prepare('UPDATE annotations SET color = ? WHERE id = ?').run(a.color, id);
+  return n;
 }
 export const deleteAnnotation = (id) => Number(db.prepare('DELETE FROM annotations WHERE id = ?').run(id).changes);
 
 /** Todos os excertos da biblioteca (com o documento de origem), com pesquisa insensível a acentos. */
-export function listExcerpts(q = '', limit = 200) {
+export function listExcerpts(q = '', limit = 200, color = '') {
   const nq = norm(q);
   const rows = db.prepare(
-    `SELECT a.id, a.doc_id AS docId, a.page, a.quote, a.note, a.created_at AS createdAt, d.title, d.author, d.nature, d.doc_date AS date, d.source, d.paged
+    `SELECT a.id, a.doc_id AS docId, a.page, a.quote, a.note, a.color, a.created_at AS createdAt, d.title, d.author, d.nature, d.doc_date AS date, d.source, d.paged
      FROM annotations a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' WHERE a.kind = 'excerpt' ORDER BY a.id DESC LIMIT 5000`).all();
-  const out = nq ? rows.filter((r) => norm(`${r.quote} ${r.note} ${r.title}`).includes(nq)) : rows;
+  let out = nq ? rows.filter((r) => norm(`${r.quote} ${r.note} ${r.title}`).includes(nq)) : rows;
+  // sem cor guardada, o realce é amarelo («facto»)
+  if (HIGHLIGHT_COLORS.has(color)) out = out.filter((r) => (r.color || 'amarelo') === color);
   return out.slice(0, limit);
 }
 

@@ -3,6 +3,7 @@
  * pesquisa com realce do termo, e realces do utilizador (guardados como excertos, com a página e as zonas).
  */
 import { norm } from './norm.js';
+import { CATS, catOf, catLabel } from './categories.js';
 
 const BASE = '/vendor/pdfjs';
 let libPromise = null;
@@ -47,8 +48,9 @@ export async function mountPdfViewer(host, opts) {
     <button type="button" class="btn sm" data-a="fit">Ajustar à largura</button>
     <form class="pdfv-find" data-a="find"><label class="sr" for="pdfq">Procurar neste documento</label><input id="pdfq" type="search" placeholder="Procurar neste documento" autocomplete="off">
       <button class="btn sm">Procurar</button><button type="button" class="btn sm" data-a="mprev" disabled>Anterior</button><button type="button" class="btn sm" data-a="mnext" disabled>Seguinte</button><span class="pdfv-count" aria-live="polite" data-a="count"></span></form>
-    <span class="pdfv-hl"><label class="sr" for="pdfcolor">Cor do realce</label><select id="pdfcolor" data-a="color">${Object.keys(COLORS).map((c) => `<option>${c}</option>`).join('')}</select>
-      <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button></span>
+    <span class="pdfv-hl"><label class="sr" for="pdfcolor">Categoria do realce</label><select id="pdfcolor" data-a="color">${Object.keys(COLORS).map((c) => `<option value="${c}">${CATS[c]}</option>`).join('')}</select>
+      <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button>
+      <label class="sr" for="pdfhlf">Mostrar realces</label><select id="pdfhlf" data-a="hlfilter"><option value="">Todos os realces</option>${Object.keys(COLORS).map((c) => `<option value="${c}">Só: ${CATS[c]}</option>`).join('')}</select></span>
     <span class="pdfv-pen"><button type="button" class="btn sm" data-a="pen" aria-pressed="false">Desenhar</button>
       <label class="sr" for="pencolor">Cor da caneta</label><select id="pencolor" data-a="pencolor" hidden>${Object.keys(PEN).map((c) => `<option>${c}</option>`).join('')}</select>
       <label class="sr" for="penwidth">Espessura</label><select id="penwidth" data-a="penwidth" hidden><option value="fina">fina</option><option value="media" selected>média</option><option value="grossa">grossa</option></select>
@@ -70,6 +72,7 @@ export async function mountPdfViewer(host, opts) {
   const sizes = new Map([[1, baseSize]]);
   let fit = true, scale = 1, current = 1;
   let annotations = opts.annotations || [];
+  let catFilter = ''; // categoria dos realces a mostrar ('' = todos)
   let drawings = opts.drawings || [];
   let tool = ''; // '' | 'pen' | 'eraser'
   const mine = []; // ids dos traços feitos nesta sessão (para «Desfazer traço»)
@@ -157,10 +160,11 @@ export async function mountPdfViewer(host, opts) {
     const { w, h } = { w: p.box.clientWidth, h: p.box.clientHeight };
     for (const a of annotations) {
       if (a.page !== n) continue;
+      if (catFilter && catOf(a.color) !== catFilter) continue;
       for (const [x, y, rw, rh] of a.rects || []) {
         const d = el('div', 'pdfv-mark');
         Object.assign(d.style, { left: x * w + 'px', top: y * h + 'px', width: rw * w + 'px', height: rh * h + 'px', background: COLORS[a.color] || COLORS.amarelo });
-        d.title = [a.quote, a.note].filter(Boolean).join(' — ');
+        d.title = [catLabel(a.color), a.quote, a.note].filter(Boolean).join(' — ');
         p.hl.append(d);
       }
     }
@@ -407,6 +411,7 @@ export async function mountPdfViewer(host, opts) {
   q('eraser').onclick = () => { tool = tool === 'eraser' ? 'pen' : 'eraser'; syncTool(); };
   q('undo').onclick = () => { const id = mine.at(-1); if (id) removeStroke(id); };
   q('find').onsubmit = (e) => { e.preventDefault(); search(bar.querySelector('#pdfq').value); };
+  q('hlfilter').onchange = (e) => { catFilter = e.target.value; pages.forEach((_, n) => paint(n)); };
   q('mprev').onclick = () => step(-1);
   q('mnext').onclick = () => step(1);
 

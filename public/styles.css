@@ -593,6 +593,34 @@ dialog.palette input:focus-visible { outline-offset: -3px; }
 .pal-foot { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .9rem; }
 #palBtn kbd { margin-left: 6px; font-size: .78rem; padding: 0 6px; }
 
+/* categorias dos realces */
+.cat { display: inline-block; font-size: .78rem; font-weight: 600; padding: 1px 10px; border-radius: 99px; margin-bottom: 6px; color: #1f2937; border: 1px solid transparent; }
+.cat-amarelo { background: #fff3bf; border-color: #c9a400; }
+.cat-verde { background: #d3f3da; border-color: #2f9a4d; }
+.cat-azul { background: #d6e8ff; border-color: #3b7fd0; }
+.cat-rosa { background: #ffd9ea; border-color: #cf3f86; }
+.catsel { max-width: 12rem; }
+.annfilter { max-width: 22rem; }
+/* cursor do teclado na lista de documentos */
+tbody tr.kb { outline: 3px solid var(--navy-2); outline-offset: -3px; }
+html[data-theme='dark'] tbody tr.kb, html[data-theme='contrast'] tbody tr.kb { outline-color: var(--gold); }
+/* preparar audiência */
+.aud { max-width: 980px; }
+.audbar { margin-bottom: 14px; }
+.audsec { margin: 0 0 22px; }
+.audsec h2 { border-bottom: 2px solid var(--line); padding-bottom: 4px; }
+.audlist { margin: 6px 0; padding-left: 22px; }
+.audlist li { margin: 6px 0; }
+.audlist li.late { color: var(--danger); font-weight: 600; }
+.badge-late { font-weight: 700; font-size: .85rem; }
+.audq { margin: 8px 0 14px; }
+.audq footer { font-size: .9rem; margin-top: 6px; }
+.printonly { display: none; }
+body.aud-full .sidebar, body.aud-full .topbar { display: none; }
+body.aud-full .aud { max-width: none; font-size: 1.28rem; }
+body.aud-full .audsec h2 { font-size: 1.6rem; }
+@media print { .printonly { display: block; } .audq, .audsec { break-inside: avoid; } }
+
 html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-motion='reduce'] *::after { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 html[data-motion='reduce'] .sk { animation: none; }
 @media print { #progress, dialog.palette { display: none; } }

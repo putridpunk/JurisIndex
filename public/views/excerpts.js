@@ -1,5 +1,6 @@
 import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, fmtDate, fmtTs } from '../core.js';
 import { cite, STYLES } from '../cite.js';
+import { CATS, catChip } from '../categories.js';
 
 const STYLE_KEY = 'jurisindex.citeStyle';
 export const currentStyle = () => (STYLES[localStorage.getItem(STYLE_KEY)] ? localStorage.getItem(STYLE_KEY) : 'np405');
@@ -15,17 +16,19 @@ export function excerptText(x, style) {
 
 export default async function excerpts({ params, live }) {
   const q = params.q || '';
-  const list = await api('/excerpts?' + new URLSearchParams(q ? { q } : {}));
+  const cat = CATS[params.cat] ? params.cat : '';
+  const list = await api('/excerpts?' + new URLSearchParams({ ...(q ? { q } : {}), ...(cat ? { color: cat } : {}) }));
   if (!live()) return;
   let style = currentStyle();
   view.innerHTML = `
     <div class="page-head"><div><h1>Excertos guardados</h1><p>Passagens que guardou dos documentos, com a página e a citação prontas a copiar. Para guardar um excerto, abra a ficha do documento e use “Guardar um excerto”.</p></div></div>
     <form class="libbar" id="exSearch"><label class="sr" for="exq">Pesquisar nos excertos</label><input id="exq" type="search" value="${esc(q)}" placeholder="Pesquisar nos excertos…" autocomplete="off"><button class="btn primary">Pesquisar</button>
+      <label class="sr" for="exCat">Categoria</label><select id="exCat"><option value="">Todas as categorias</option>${Object.entries(CATS).map(([c, l]) => `<option value="${c}" ${c === cat ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="sr" for="exStyle">Estilo de citação</label><select id="exStyle">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
       <button class="btn" type="button" id="exCopyAll" ${list.length ? '' : 'disabled'}>Copiar todos</button>
       <button class="btn" type="button" id="exDown" ${list.length ? '' : 'disabled'}>Descarregar (.txt)</button></form>
     ${list.length ? list.map((x) => `<article class="result excerpt" data-id="${x.id}">
-        <blockquote>“${esc(x.quote)}”</blockquote>
+        ${catChip(x.color)}<blockquote>“${esc(x.quote)}”</blockquote>
         ${x.note ? `<p class="snip"><b>Comentário:</b> ${esc(x.note)}</p>` : ''}
         <div class="r-meta"><a href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">${esc(x.title)}</a>${x.page ? `<span>· p. ${x.page}</span>` : ''}${x.author ? `<span>· ${esc(x.author)}</span>` : ''}${x.date ? `<span>· ${esc(fmtDate(x.date))}</span>` : ''}<span class="muted">· guardado a ${esc(fmtTs(x.createdAt))}</span></div>
         <div class="actions"><button class="btn sm" data-copy="${x.id}">Copiar com citação</button>
@@ -33,7 +36,9 @@ export default async function excerpts({ params, live }) {
           <button class="btn sm" data-edit="${x.id}">Editar</button><button class="btn sm danger" data-del="${x.id}">Apagar</button></div></article>`).join('')
     : `<div class="card empty"><h2>${q ? 'Nenhum excerto encontrado' : 'Ainda não guardou excertos'}</h2><p>${q ? 'Experimente outros termos.' : 'Na ficha de um documento, escreva ou cole uma passagem e carregue em “Guardar excerto”.'}</p></div>`}`;
   const byId = (id) => list.find((x) => String(x.id) === String(id));
-  $('#exSearch').onsubmit = (e) => { e.preventDefault(); location.hash = '#/excertos' + ($('#exq').value.trim() ? '?q=' + encodeURIComponent($('#exq').value.trim()) : ''); };
+  const exGo = () => { const p = new URLSearchParams(); if ($('#exq').value.trim()) p.set('q', $('#exq').value.trim()); if ($('#exCat').value) p.set('cat', $('#exCat').value); location.hash = '#/excertos' + (p.size ? '?' + p : ''); };
+  $('#exSearch').onsubmit = (e) => { e.preventDefault(); exGo(); };
+  $('#exCat').onchange = exGo;
   $('#exStyle').onchange = (e) => { style = e.target.value; rememberStyle(style); };
   const copy = async (t, msg) => { try { await navigator.clipboard.writeText(t); toast(msg); } catch { toast('Não foi possível copiar automaticamente.', true); } };
   $$('[data-copy]').forEach((b) => (b.onclick = () => copy(excerptText(byId(b.dataset.copy), style), 'Excerto copiado com a citação.')));

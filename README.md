@@ -55,6 +55,10 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 - **Importar referências** em BibTeX (`.bib`) ou RIS (`.ris`), por exemplo do Zotero, Mendeley ou EndNote: cada referência fica uma ficha pesquisável (título, autores, data, fonte, DOI, resumo), com deteção de duplicados. Os PDF das referências não vêm no ficheiro.
 - **Filtros por tribunal, relator e ano** (reconhecidos no texto dos acórdãos), colunas da tabela à escolha e **etiquetas com cor**.
 - **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado (o EUR-Lex bloqueia robôs e o Diário da República é uma página dinâmica): em vez disso, **regista a vigência que a pessoa confirmou**, com a data, e avisa quando passam mais de 6 meses.
+- **Pesquisa por significado (opcional):** com um modelo de vetores do Ollama, a pesquisa avançada encontra passagens pelo sentido; o índice cria-se neste computador.
+- **Categorias dos realces:** facto, direito, citação e a contestar, com filtro no visualizador e nos excertos.
+- **Preparar audiência:** uma página por processo com prazos, documentos recentes, passagens por categoria e decisões, para ecrã inteiro ou impressão.
+- **Atalhos nas listas:** `j`/`k`, `x`, `o`, `e`, `s` e Shift + clique na biblioteca.
 - **Assistente de IA local (opcional):** resumos e perguntas sobre um documento através do Ollama, só em endereços do próprio computador; desligado por omissão.
 - **Realces e desenho no PDF:** além de realçar texto, pode **desenhar à mão livre** (várias cores e espessuras, borracha e «Desfazer traço»); «Descarregar PDF com realces» cria uma cópia com realces, comentários e desenhos (o original não muda). Os desenhos ficam na biblioteca e nas cópias de segurança, mas não vão nos pacotes de partilha. e **verificação de integridade** da biblioteca, com reparações seguras.
 - **Atualização automática** (opcional): descarrega o instalador do GitHub, confere o SHA-256 publicado e só o abre depois de a pessoa confirmar e de a aplicação fechar.

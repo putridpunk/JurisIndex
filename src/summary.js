@@ -14,7 +14,7 @@ export function buildSummary(collectionId, { notes = false } = {}) {
   const excerpts = [], privateNotes = [];
   for (const d of docs) {
     for (const a of store.listAnnotations(d.id)) {
-      if (a.kind === 'excerpt') excerpts.push({ docId: d.id, doc: d.title, page: a.page, quote: a.quote, note: a.note });
+      if (a.kind === 'excerpt') excerpts.push({ docId: d.id, doc: d.title, page: a.page, quote: a.quote, note: a.note, color: a.color || 'amarelo' });
       else if (notes && (a.note || a.quote)) privateNotes.push({ docId: d.id, doc: d.title, page: a.page, text: a.note || a.quote });
     }
   }

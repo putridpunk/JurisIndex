@@ -1,10 +1,12 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, download, tagChip } from '../core.js';
+import { keysOn } from '../shortcuts.js';
 import { pager, exportDialog, collectionDialog, suggestField, bindSuggest, newsBanner, bindNewsBanner } from '../components.js';
 
 const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', tribunalIs: 'Tribunal', relatorIs: 'Relator(a)', ano: 'Ano', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', ocr: 'Sem texto pesquisável' };
 const COLS = [['author', 'Autor'], ['nature', 'Natureza'], ['date', 'Data'], ['tribunal', 'Tribunal'], ['relator', 'Relator(a)'], ['keywords', 'Palavras-chave'], ['tags', 'Etiquetas']];
 const DEFAULT_COLS = ['author', 'nature', 'date', 'keywords'];
 const getCols = () => { try { const c = JSON.parse(localStorage.getItem('jx.cols')); if (Array.isArray(c)) return c; } catch {} return DEFAULT_COLS; };
+let lastKeysOff = null; // retira os atalhos da lista anterior quando a página é desenhada outra vez
 const hasFilters = (params) => Object.keys(FILTER_LABELS).some((k) => params[k]);
 
 export default async function library({ params, live }) {
@@ -210,4 +212,47 @@ export default async function library({ params, live }) {
   $$('[data-sel]').forEach((c) => (c.onchange = () => { c.checked ? selected.add(+c.dataset.sel) : selected.delete(+c.dataset.sel); renderBulk(); }));
   const all = $('#selAll');
   if (all) all.onchange = () => { $$('[data-sel]').forEach((c) => { c.checked = all.checked; all.checked ? selected.add(+c.dataset.sel) : selected.delete(+c.dataset.sel); }); renderBulk(); };
+
+  /* seleção por intervalo: Shift + clique na segunda caixa seleciona tudo o que está entre as duas */
+  const boxes = $$('[data-sel]');
+  let lastBox = -1;
+  boxes.forEach((c, i) => c.addEventListener('click', (ev) => {
+    if (ev.shiftKey && lastBox >= 0) {
+      const [a, b] = [Math.min(lastBox, i), Math.max(lastBox, i)];
+      for (let k = a; k <= b; k++) { boxes[k].checked = c.checked; c.checked ? selected.add(+boxes[k].dataset.sel) : selected.delete(+boxes[k].dataset.sel); }
+      renderBulk();
+    }
+    lastBox = i;
+  }));
+
+  /* atalhos nas listas: j/k movem, x seleciona, o abre, e etiqueta, s favorito (o cursor é a linha com contorno) */
+  lastKeysOff?.();
+  let cur = -1;
+  const rows = () => $$('tbody tr[data-id]', view);
+  const mark = (i) => {
+    const rs = rows();
+    if (!rs.length) return;
+    cur = Math.max(0, Math.min(rs.length - 1, i));
+    rs.forEach((r, k) => r.classList.toggle('kb', k === cur));
+    rs[cur].scrollIntoView({ block: 'nearest' });
+  };
+  const curId = () => +(rows()[cur]?.dataset.id || 0);
+  const setSel = (id, on) => { const c = $(`[data-sel="${id}"]`); if (!c) return; c.checked = on; on ? selected.add(id) : selected.delete(id); renderBulk(); };
+  const onKey = (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.defaultPrevented || !keysOn() || !location.hash.startsWith('#/library') || !rows().length) return;
+    const t = document.activeElement;
+    if (t && (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName) || t.isContentEditable)) return;
+    if (document.querySelector('dialog[open]') || document.body.classList.contains('tutorial-on')) return;
+    const k = e.key;
+    if (k === 'j') mark(cur + 1);
+    else if (k === 'k') mark(cur < 0 ? 0 : cur - 1);
+    else if (cur < 0) return;
+    else if (k === 'x') setSel(curId(), !selected.has(curId()));
+    else if (k === 'o' || k === 'Enter') go('/doc/' + curId());
+    else if (k === 'e' || k === 's') { if (!selected.size) setSel(curId(), true); bulk(k === 'e' ? 'addTag' : 'favorite'); }
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener('keydown', onKey);
+  lastKeysOff = () => document.removeEventListener('keydown', onKey);
 }

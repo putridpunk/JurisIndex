@@ -89,8 +89,11 @@ export default async function maintenance({ live }) {
         <form id="aiForm"><label class="check"><input type="checkbox" name="aiEnabled" ${settings.aiEnabled ? 'checked' : ''}> Ativar o assistente</label>
           <div class="field"><label for="ai_url">Endereço do Ollama</label><input id="ai_url" name="aiUrl" value="${esc(settings.aiUrl || 'http://127.0.0.1:11434')}" autocomplete="off"></div>
           <div class="field"><label for="ai_model">Modelo</label><input id="ai_model" name="aiModel" list="aiModels" value="${esc(settings.aiModel)}" placeholder="por exemplo, llama3.2" autocomplete="off"><datalist id="aiModels"></datalist></div>
+          <div class="field"><label for="ai_emb">Modelo da pesquisa por significado (opcional)</label><input id="ai_emb" name="aiEmbedModel" list="aiModels" value="${esc(settings.aiEmbedModel || '')}" placeholder="por exemplo, nomic-embed-text ou bge-m3" autocomplete="off">
+            <span class="hint">Com este modelo, a página «Pesquisa avançada» passa a poder encontrar textos pelo sentido e não só pelas palavras. Tem de o instalar antes no Ollama.</span></div>
           <div class="actions"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" id="aiTest">Testar ligação</button></div></form>
-        <div id="aiOutM" aria-live="polite" style="margin-top:10px"></div></section>
+        <div id="aiOutM" aria-live="polite" style="margin-top:10px"></div>
+        <div id="semBox" aria-live="polite" style="margin-top:10px"></div></section>
 
       <section class="card"><h2>Novas versões e ligações oficiais (opcional)</h2>
         <p>Se ativar, a aplicação pode perguntar ao GitHub se existe uma versão mais recente do JurisIndex. Só é enviado o pedido, nunca dados seus. Está desligado por omissão.</p>
@@ -167,7 +170,27 @@ export default async function maintenance({ live }) {
   $('#bDedupe').onclick = () => run(async () => { const r = await api('/maintenance/dedupe', jsonOpts('POST', {})); toast(r.files ? `Libertados ${fmtSize(r.bytes)} (${plural(r.files, 'ficheiro repetido', 'ficheiros repetidos')}).` : 'Não há ficheiros repetidos.'); });
   const tc = $('#tagColors');
   if (tc) tc.onsubmit = (e) => { e.preventDefault(); const m = {}; $$('[data-tag]', tc).forEach((s) => { if (s.value) m[s.dataset.tag] = s.value; }); run(() => api('/settings', jsonOpts('PUT', { tagColors: m })), 'Cores guardadas.'); };
-  $('#aiForm').onsubmit = (e) => { e.preventDefault(); const f = e.target; run(() => api('/settings', jsonOpts('PUT', { aiEnabled: f.aiEnabled.checked, aiUrl: f.aiUrl.value, aiModel: f.aiModel.value })), 'Definições do assistente guardadas.'); };
+  $('#aiForm').onsubmit = (e) => { e.preventDefault(); const f = e.target; run(() => api('/settings', jsonOpts('PUT', { aiEnabled: f.aiEnabled.checked, aiUrl: f.aiUrl.value, aiModel: f.aiModel.value, aiEmbedModel: f.aiEmbedModel.value })), 'Definições do assistente guardadas.').then(() => semShow()); };
+  // índice da pesquisa por significado: mostra o estado e deixa criá-lo ou atualizá-lo (corre em segundo plano)
+  let semTimer = 0;
+  async function semShow() {
+    clearTimeout(semTimer);
+    const box = $('#semBox');
+    if (!box || !live()) return;
+    try {
+      const s = await api('/semantic/status');
+      if (!s.enabled) { box.innerHTML = ''; return; }
+      const j = s.job;
+      box.innerHTML = `<div class="notice info"><b>Pesquisa por significado:</b> ${plural(s.indexed, 'documento indexado', 'documentos indexados')} em ${s.eligible}${j.running ? ` · a processar ${j.done} de ${j.total}…` : ''}
+        ${j.error ? `<br><span class="err-text">${esc(j.error)}</span>` : ''}
+        <div class="actions" style="margin-top:8px"><button class="btn sm" id="semGo" ${j.running || s.indexed >= s.eligible ? 'disabled' : ''}>${s.indexed ? 'Atualizar o índice' : 'Criar o índice'}</button></div>
+        <p class="hint">O índice cria-se neste computador e pode demorar alguns minutos em bibliotecas grandes. Pode continuar a usar a aplicação.</p></div>`;
+      const go = $('#semGo');
+      if (go) go.onclick = async () => { try { await api('/semantic/index', jsonOpts('POST', {})); } catch (e) { toast(e.message, true); } semShow(); };
+      if (j.running) semTimer = setTimeout(semShow, 1500);
+    } catch { box.innerHTML = ''; }
+  }
+  semShow();
   $('#aiTest').onclick = async () => {
     const out = $('#aiOutM');
     out.innerHTML = '<span class="spin"></span> A testar…';

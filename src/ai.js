@@ -37,7 +37,16 @@ export async function listModels(url, fetchImpl = fetch) {
   return (j.models || []).map((m) => m.name);
 }
 
-const SYSTEM = 'És um assistente jurídico que responde sempre em português de Portugal (variante europeia). ' +
+/** Vetores (embeddings) de uma lista de textos, calculados pelo Ollama deste computador. */
+export async function embed({ url, model, input, fetchImpl = fetch, timeoutMs = 120_000 }) {
+  if (!model) throw new Error('Escolha primeiro o modelo da pesquisa por significado em Manutenção.');
+  const j = await call(localUrl(url), '/api/embed', { model, input }, fetchImpl, timeoutMs);
+  const v = j.embeddings;
+  if (!Array.isArray(v) || v.length !== input.length || v.some((x) => !Array.isArray(x) || !x.length)) throw new Error('O assistente não devolveu os vetores esperados. Confirme que o modelo serve para pesquisa por significado.');
+  return v;
+}
+
+const SYSTEM ='És um assistente jurídico que responde sempre em português de Portugal (variante europeia). ' +
   'Usa apenas o texto do documento fornecido. Se a resposta não estiver no documento, di-lo claramente. ' +
   'Indica a página quando possível. Não inventes citações, números de artigos nem jurisprudência.';
 

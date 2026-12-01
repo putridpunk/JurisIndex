@@ -25,6 +25,7 @@ import compare from './views/compare.js';
 import clauses from './views/clauses.js';
 import citationMap from './views/map.js';
 import decisions from './views/decisions.js';
+import audiencia from './views/audiencia.js';
 import { startTutorial } from './tutorial.js';
 
 initA11y();
@@ -51,6 +52,7 @@ const routes = [
   [/^\/clausulas$/, clauses, '/clausulas'],
   [/^\/mapa$/, citationMap, '/mapa'],
   [/^\/decisoes$/, decisions, '/decisoes'],
+  [/^\/audiencia$/, audiencia, '/colecoes'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 
@@ -67,7 +69,7 @@ const progress = {
 async function route() {
   const raw = location.hash.slice(1) || '/';
   const [path, query = ''] = raw.split('?');
-  if (path !== lastPath) document.body.classList.remove('focus-read'); // a leitura focada só vale para o documento aberto
+  if (path !== lastPath) document.body.classList.remove('focus-read', 'aud-full'); // a leitura focada só vale para o documento aberto
   lastPath = path;
   const params = Object.fromEntries(new URLSearchParams(query));
   const my = ++token;

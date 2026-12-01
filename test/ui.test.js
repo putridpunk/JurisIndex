@@ -52,7 +52,7 @@ after(async () => {
 });
 
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 8000 }); // sem animações a meio (o contraste mede-se no estado final)
-const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira'];
+const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira', '/audiencia'];
 
 for (const route of ROUTES) {
   test(`interface: ${route} abre sem erros e sem falhas graves de acessibilidade`, { skip, timeout: 60000 }, async () => {
@@ -459,5 +459,81 @@ test('interface: listas compridas mostram-se por partes e o resto vem com «Most
   assert.equal(await page.locator('article.clause').count(), 100);
   await page.click('text=Mostrar mais');
   await page.waitForFunction(() => document.querySelectorAll('article.clause').length === 130);
+  await page.close();
+});
+
+async function ingestTxt(title, text) {
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from(text, 'utf8')]), title.replace(/\W+/g, '_') + '.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  return (await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title }) })).json());
+}
+
+test('interface: na biblioteca, j e k movem o cursor, x seleciona e Shift + clique seleciona um intervalo', { skip, timeout: 90000 }, async () => {
+  for (const n of ['A', 'B', 'C', 'D']) await ingestTxt(`Atalho ${n}`, `Documento ${n} para testar os atalhos do teclado na lista da biblioteca, com texto suficiente.`);
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/library?q=${encodeURIComponent('atalhos')}`);
+  // um teste anterior desligou os atalhos de uma tecla: voltar a ligá-los
+  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); });
+  await page.reload();
+  await page.waitForSelector('tbody tr[data-id]');
+  await page.locator('#view').focus();
+  await page.keyboard.press('j');
+  await page.waitForSelector('tbody tr.kb');
+  await page.keyboard.press('j');
+  assert.equal(await page.locator('tbody tr.kb').count(), 1, 'só uma linha tem o cursor');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('tbody tr[data-id]')].findIndex((r) => r.classList.contains('kb'))), 1);
+  await page.keyboard.press('x');
+  await page.waitForSelector('.bulkbar');
+  assert.match(await page.locator('.bulkbar b').innerText(), /^1 selecionado/);
+  await page.keyboard.press('x');
+  await page.waitForFunction(() => !document.querySelector('.bulkbar'));
+  await page.keyboard.press('k');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('tbody tr[data-id]')].findIndex((r) => r.classList.contains('kb'))), 0);
+  // intervalo com Shift
+  await page.locator('[data-sel]').nth(0).click();
+  await page.locator('[data-sel]').nth(3).click({ modifiers: ['Shift'] });
+  assert.match(await page.locator('.bulkbar b').innerText(), /^4 selecionados/);
+  // a tecla escrita num campo de texto não mexe na lista
+  await page.fill('#libQ', 'j');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('tbody tr[data-id]')].findIndex((r) => r.classList.contains('kb'))), 0);
+  await page.close();
+});
+
+test('interface: preparar audiência mostra as passagens por categoria e deixa escolher quais ver', { skip, timeout: 90000 }, async () => {
+  const d = await ingestTxt('Peça da audiência', 'Texto da peça processual para a audiência, com a renda e o despejo, bastante longo.');
+  const send = (m, url, body) => fetch(base + url, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const col = (await send('POST', '/api/collections', { name: 'Processo da audiência' })).id;
+  await send('POST', `/api/collections/${col}/docs`, { ids: [d.id] });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 0, quote: 'A renda não foi paga em março', color: '' });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 0, quote: 'Aplica-se o artigo 1083.º', color: 'verde' });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/audiencia?collection=${col}`);
+  await page.waitForSelector('.audq');
+  assert.equal(await page.locator('.audq').count(), 2);
+  await settled(page);
+  await page.addScriptTag({ content: axeSource });
+  const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
+  assert.deepEqual(res.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => v.id), []);
+  await page.locator('[data-cat="verde"]').uncheck();
+  await page.waitForFunction(() => document.querySelectorAll('.audq').length === 1);
+  assert.match(await page.locator('.audq').innerText(), /renda/);
+  await page.locator('#audFull').click();
+  assert.equal(await page.evaluate(() => document.body.classList.contains('aud-full')), true);
+  await page.locator('#audFull').click();
+  assert.equal(await page.evaluate(() => document.body.classList.contains('aud-full')), false);
+  await page.close();
+});
+
+test('interface: nos excertos, a categoria filtra a lista', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/excertos`);
+  await page.waitForSelector('.excerpt');
+  const all = await page.locator('.excerpt').count();
+  assert.ok(all >= 2);
+  await page.selectOption('#exCat', 'verde');
+  await page.waitForFunction((n) => document.querySelectorAll('.excerpt').length < n, all);
+  assert.ok((await page.locator('.excerpt .cat-verde').count()) >= 1);
+  assert.equal(await page.locator('.excerpt .cat-amarelo').count(), 0);
   await page.close();
 });

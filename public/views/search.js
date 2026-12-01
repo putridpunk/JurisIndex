@@ -5,9 +5,13 @@ const ADV = ['title', 'author', 'keywords', 'description', 'content', 'nature'];
 const ADV_ALL = [...ADV, 'natureIs', 'authorIs', 'keywordIs', 'tagIs', 'category', 'from', 'to'];
 
 export default async function searchView({ params, live }) {
-  const [f, hist, saved] = await Promise.all([getFacets(), api('/history'), api('/saved-searches')]);
+  const [f, hist, saved, sem] = await Promise.all([getFacets(), api('/history'), api('/saved-searches'), api('/semantic/status').catch(() => ({ enabled: false }))]);
+  const bySense = params.modo === 'sentido' && sem.enabled;
   const hasQuery = ['q', ...ADV_ALL].some((k) => params[k]);
-  const r = hasQuery ? await api('/search?' + qs({ pageSize: 20, sort: 'relevance', ...params })) : null;
+  let r = null, semErr = '';
+  if (bySense) {
+    if (params.q) { try { r = await api('/semantic/search?' + qs({ q: params.q })); } catch (e) { semErr = e.message; } }
+  } else if (hasQuery) r = await api('/search?' + qs({ pageSize: 20, sort: 'relevance', ...params }));
   if (!live()) return;
   const advOpen = ADV_ALL.some((k) => params[k]);
   const inp = (k, label) => `<div class="field"><label for="a_${k}">${label}</label><input id="a_${k}" name="${k}" value="${esc(params[k] || '')}" autocomplete="off"></div>`;
@@ -17,6 +21,10 @@ export default async function searchView({ params, live }) {
     <div class="page-head"><div><h1>Pesquisa avançada</h1><p>A pesquisa ignora maiúsculas e acentos e aceita singular e plural. Para uma expressão exata, escreva-a entre aspas, por exemplo “cláusula penal”.</p></div></div>
     <form id="sf">
       <div class="bigsearch"><label class="sr" for="bigq">Termos de pesquisa</label><input name="q" id="bigq" value="${esc(params.q || '')}" placeholder="Pesquisar em todos os campos, notas e no texto dos ficheiros" autofocus autocomplete="off"><button class="btn primary">Pesquisar</button></div>
+      ${sem.enabled ? `<fieldset class="opts" style="margin:8px 0"><legend>Como pesquisar</legend>
+        <label class="check"><input type="radio" name="modo" value="" ${bySense ? '' : 'checked'}> Por palavras (exata, com filtros)</label>
+        <label class="check"><input type="radio" name="modo" value="sentido" ${bySense ? 'checked' : ''}> Por significado (frases e ideias, sem filtros)</label>
+        ${sem.indexed < sem.eligible ? `<span class="hint">O índice cobre ${sem.indexed} de ${sem.eligible} documentos. Complete-o em Manutenção.</span>` : ''}</fieldset>` : ''}
       ${hist.length ? `<div class="history"><span class="muted">Pesquisas recentes:</span>${hist.map((h) => `<a class="chip" href="#/search?${qs({ q: h })}">${esc(h)}</a>`).join('')}<button type="button" class="btn link" id="clearHist">Limpar histórico</button></div>` : ''}
       ${searchSaved.length ? `<div class="history"><span class="muted">Pesquisas guardadas:</span>${searchSaved.map((s) => `<span class="chip savedchip"><a href="#/search?${esc(s.query)}">${esc(s.name)}</a>${newsLink(s)}<button type="button" class="chipx" data-del="${s.id}" aria-label="Apagar a pesquisa guardada ${esc(s.name)}">Apagar</button></span>`).join('')}</div>` : ''}
       <details class="adv" ${advOpen ? 'open' : ''}><summary>Pesquisar por critérios e filtros</summary><div class="advbody">
@@ -27,7 +35,7 @@ export default async function searchView({ params, live }) {
         <div class="field"><label for="a_from">Período (ano ou data, ex.: 2019 ou 2019-05-30)</label><div class="grid2"><input id="a_from" name="from" aria-label="De" value="${esc(params.from || '')}" placeholder="De" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"><input name="to" aria-label="Até" value="${esc(params.to || '')}" placeholder="Até" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"></div></div>
       </div><div class="actions" style="padding:0 18px 18px"><button class="btn primary">Pesquisar</button><a class="btn" href="#/search">Limpar critérios</a></div></details>
     </form>
-    <div id="results">${newsBanner(params, '/search')}${r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>'}</div>`;
+    <div id="results">${bySense ? renderSense(r, semErr, params) : newsBanner(params, '/search') + (r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>')}</div>`;
   bindNewsBanner(params, '/search');
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
@@ -47,6 +55,18 @@ export default async function searchView({ params, live }) {
     const q = { ...params }; delete q.page;
     try { await api('/saved-searches', jsonOpts('POST', { name: v.name, route: '/search', query: qs(q) })); toast('Pesquisa guardada.'); refresh(); } catch (e) { toast(e.message, true); }
   };
+}
+
+/** Resultados da pesquisa por significado: o documento e a passagem que mais se aproxima da pergunta. */
+function renderSense(r, err, params) {
+  if (err) return `<div class="notice err">${esc(err)}</div>`;
+  if (!r) return '<div class="card empty"><h2>Descreva o que procura</h2><p>Escreva uma frase ou uma ideia, por exemplo «cessação do contrato sem motivo válido». A aplicação procura as passagens com sentido parecido, mesmo que usem outras palavras.</p></div>';
+  if (!r.results.length) return '<div class="card empty"><h2>Nada com sentido parecido</h2><p>O índice pode estar vazio. Crie-o em Manutenção, no assistente.</p></div>';
+  return `<div class="toolbar"><span>${plural(r.results.length, 'documento', 'documentos')} com passagens de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
+    r.results.map((d) => `<article class="result">
+      <a class="r-title" href="#/doc/${d.id}${d.page ? '?' + qs({ page: d.page }) : ''}">${esc(d.title)}</a>
+      <div class="r-meta">${extBadge(d.ext)}${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}${[d.author, fmtDate(d.date)].filter(Boolean).map(esc).join(' · ')}<span class="muted"> · proximidade ${Math.round(d.score * 100)}%</span></div>
+      <p class="snip">${d.page ? `<a class="pagelink" href="#/doc/${d.id}?${qs({ page: d.page })}">Página ${d.page}</a> ` : ''}${esc(short(d.snippet, 300))}</p></article>`).join('');
 }
 
 function renderResults(r, params) {

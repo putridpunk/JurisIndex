@@ -42,7 +42,7 @@ export function mountExtra(app, c) {
     res.json({ updated: 1 });
   });
   app.delete('/api/annotations/:id', (req, res) => { store.deleteAnnotation(idParam(req)); res.status(204).end(); });
-  app.get('/api/excerpts', (req, res) => res.json(store.listExcerpts(String(req.query.q ?? '').slice(0, 200))));
+  app.get('/api/excerpts', (req, res) => res.json(store.listExcerpts(String(req.query.q ?? '').slice(0, 200), 200, String(req.query.color ?? ''))));
 
   /* ---------- histórico, artigos citados, documentos semelhantes ---------- */
   app.get('/api/documents/:id/history', (req, res) => res.json(store.listHistory(idParam(req))));
@@ -52,7 +52,7 @@ export function mountExtra(app, c) {
 
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
-    res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '',
+    res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '', aiEmbedModel: store.getSetting('aiEmbedModel') || '',
       autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', checklistHidden: flag('checklistHidden'), tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
@@ -62,6 +62,7 @@ export function mountExtra(app, c) {
     if ('autoIntegrity' in req.body) store.setSetting('autoIntegrityOff', req.body.autoIntegrity ? '0' : '1');
     if ('aiEnabled' in req.body) store.setSetting('aiEnabled', req.body.aiEnabled ? '1' : '0');
     if ('aiModel' in req.body) store.setSetting('aiModel', String(req.body.aiModel).trim().slice(0, 100));
+    if ('aiEmbedModel' in req.body) store.setSetting('aiEmbedModel', String(req.body.aiEmbedModel).trim().slice(0, 100));
     if ('aiUrl' in req.body) {
       const u = String(req.body.aiUrl).trim();
       if (u) tryMsg(() => localUrl(u)); // só endereços do próprio computador
