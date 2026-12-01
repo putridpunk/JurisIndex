@@ -1,5 +1,6 @@
 import { view, $, esc } from '../core.js';
 import { startTutorial } from '../tutorial.js';
+import { SHORTCUTS } from '../shortcuts.js';
 
 const FAQ = [
   ['Como adiciono documentos?', `<p>Em <a href="#/upload">«Adicionar documento»</a>, arraste os ficheiros para a zona indicada ou carregue em «Escolher ficheiros no computador». Reveja os dados sugeridos e carregue em «Guardar documento».</p>
@@ -29,16 +30,16 @@ const FAQ = [
   ['Como comparo o que decidiram vários acórdãos?', `<p>Na ficha de cada acórdão, preencha a «Ficha de decisão» (questão, decisão, normas e fundamento). Depois, em <a href="#/decisoes">«Comparar decisões»</a>, vê todas lado a lado, filtra-as e exporta-as para folha de cálculo.</p>`],
   ['Como vejo só o que há de novo numa pesquisa?', `<p>Guarde a pesquisa com «Guardar esta pesquisa». Quando entrarem documentos novos que a satisfaçam, aparece «N novos» junto dela, no painel e na pesquisa. Abra-a e use «Marcar como visto» quando os tiver consultado.</p>`],
   ['A aplicação verifica se a biblioteca está em ordem?', `<p>Sim: uma vez por semana faz uma verificação rápida e, se encontrar problemas, avisa no painel inicial. Pode desligá-la ou fazer a verificação à mão em «Manutenção».</p>`],
+  ['A aplicação preenche a ficha de decisão por mim?', `<p>Propõe, não decide. Na «Ficha de decisão» carregue em «Sugerir a partir do texto»: a aplicação procura no acórdão o sentido da decisão, a questão e as normas, e preenche só os campos que estão vazios (a amarelo). É um palpite por palavras: confirme sempre no documento antes de guardar.</p>`],
+  ['Tenho as decisões numa folha de cálculo. Posso importá-las?', `<p>Sim. Em <a href="#/decisoes">«Comparar decisões»</a>, use «Importar de um .csv». A folha precisa de uma coluna com o título do documento (ou o seu número) e das colunas Questão, Decisão, Fundamento e Normas. O ficheiro exportado pela própria página tem o formato certo. As fichas que já existem não são substituídas, a menos que o peça.</p>`],
+  ['Como me lembro de voltar a ver um documento?', `<p>Na ficha do documento, use «Lembrar-me de voltar a ver», escolha a data e guarde. No dia aparece no painel inicial, junto dos prazos.</p>`],
+  ['Como encontro versões parecidas do mesmo documento?', `<p>Em <a href="#/duplicados">«Procurar documentos duplicados»</a>, a secção «Muito parecidos» analisa o texto de toda a biblioteca (a primeira vez demora) e mostra pares com mais de 80 % de semelhança. Pode ver as diferenças ou manter só um.</p>`],
   ['Posso usar inteligência artificial?', `<p>Opcionalmente, em «Manutenção», pode ligar um modelo que corre <b>neste computador</b> (programa Ollama). Nada sai do computador. As respostas podem ter erros: confirme sempre no documento.</p>`],
   ['Como cito um documento num trabalho?', `<p>Na ficha do documento, carregue em «Citar», escolha o estilo (NP 405, APA ou OSCOLA) e copie. Para uma lista de vários documentos, use «Bibliografia» na biblioteca, que pode imprimir ou levar para o Word.</p>`],
   ['Onde estão guardados os meus documentos?', `<p>Neste computador, numa pasta da aplicação. Nada é enviado para a internet. Se instalou a aplicação com o instalador, os dados ficam em «%LOCALAPPDATA%\\JurisIndex».</p>`],
   ['Como fecho a aplicação?', `<p>Se instalou com o instalador, use o botão «Fechar o JurisIndex» no fim do menu, ou o atalho «Fechar o JurisIndex» do menu Iniciar. Também se fecha sozinha uns minutos depois de fechar a janela, se não estiver a fazer nada.</p>`],
 ];
 
-const SHORTCUTS = [
-  ['/', 'Ir para a caixa de pesquisa'], ['Ctrl + Alt + Mais ou Menos', 'Aumentar ou diminuir o texto'],
-  ['Ctrl + Enter', 'Guardar e passar ao seguinte (na revisão de documentos)'], ['Esc', 'Fechar uma janela ou o tutorial'],
-];
 
 export default async function help() {
   view.innerHTML = `
@@ -49,6 +50,7 @@ export default async function help() {
     <section><h2 style="margin-bottom:12px">Perguntas frequentes</h2>
       <div class="faq">${FAQ.map(([q, a]) => `<details class="card"><summary>${esc(q)}</summary><div class="faqbody">${a}</div></details>`).join('')}</div></section>
     <section style="margin-top:26px"><h2 style="margin-bottom:12px">Atalhos de teclado</h2>
+      <p class="hint">Carregue em <kbd>?</kbd> em qualquer página para ver esta lista. Os atalhos de uma tecla só funcionam quando não está a escrever e podem ser desligados em «Acessibilidade e leitura».</p>
       <div class="card"><dl class="kv">${SHORTCUTS.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join('')}</dl></div></section>`;
   $('#replayTutorial').onclick = () => startTutorial(0);
 }

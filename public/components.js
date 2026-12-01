@@ -202,7 +202,7 @@ export async function pickDocument(title, { exclude = 0, text = '' } = {}) {
   return chosen;
 }
 
-export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'outro'];
+export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'voltar a ver', 'outro'];
 
 /** Janela para criar ou editar um prazo. `fixed` pode trazer docId / collectionId já escolhidos. */
 export async function deadlineDialog(d = {}, fixed = {}) {

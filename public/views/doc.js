@@ -68,6 +68,7 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bExp">Exportar referência</button>
         <button class="btn" id="bShare">Partilhar (pacote)</button>
         <button class="btn" id="bFocus" aria-pressed="false">Leitura focada</button>
+        <button class="btn" id="bRemind">Lembrar-me de voltar a ver</button>
         <button class="btn" id="bCompare">Comparar com outro documento…</button>
         ${d.ext === 'pdf' && (drw.length || ann.some((a) => a.page > 0 && (a.rects?.length || a.note))) ? '<button class="btn" id="bAnnPdf">Descarregar PDF com realces</button>' : ''}
         ${inTrash ? '' : '<button class="btn danger" id="bDel">Enviar para a lixeira</button>'}
@@ -84,6 +85,11 @@ export default async function docView({ params, args, live }) {
       else $('#bFocus')?.focus();
     };
     $('#bFocus').onclick = () => setFocus(true);
+    $('#bRemind').onclick = async () => {
+      const v = await deadlineDialog({ title: 'Voltar a ver: ' + d.title.slice(0, 120), kind: 'voltar a ver', remindDays: 0, note: '' }, { docId: +id });
+      if (!v) return;
+      try { await api('/deadlines', jsonOpts('POST', v)); toast('Lembrete guardado. Aparece no painel inicial na data indicada.'); refresh(); } catch (e) { toast(e.message, true); }
+    };
     $('#focusExit').onclick = () => setFocus(false);
     if (window.__focusEsc) document.removeEventListener('keydown', window.__focusEsc);
     window.__focusEsc = (e) => { if (e.key === 'Escape' && document.body.classList.contains('focus-read') && !document.querySelector('dialog[open]')) setFocus(false); };
@@ -225,7 +231,7 @@ export default async function docView({ params, args, live }) {
         <div class="grid2"><div class="field"><label for="dc_o">Decisão</label><select id="dc_o" name="outcome"><option value="">—</option>${['Procedente', 'Parcialmente procedente', 'Improcedente', 'Provido', 'Parcialmente provido', 'Não provido', 'Confirmada', 'Revogada', 'Anulada', 'Outra'].map((o) => `<option ${o === dec?.outcome ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
           <div class="field"><label for="dc_n">Normas aplicadas</label><input id="dc_n" name="norms" maxlength="1000" value="${esc(dec?.norms || '')}" placeholder="Por exemplo: arts. 483.º e 798.º do Código Civil"></div></div>
         <div class="field"><label for="dc_g">Fundamento</label><textarea id="dc_g" name="grounds" rows="4" maxlength="8000">${esc(dec?.grounds || '')}</textarea></div>
-        <div class="actions"><button class="btn primary" type="submit">Guardar ficha de decisão</button><a class="btn" href="#/decisoes">Comparar decisões</a><span class="hint" id="decMsg" aria-live="polite"></span></div></form></details></section>
+        <div class="actions"><button class="btn primary" type="submit">Guardar ficha de decisão</button><button class="btn" type="button" id="decSuggest" title="Lê o texto do documento e propõe a decisão, a questão e as normas">Sugerir a partir do texto</button><a class="btn" href="#/decisoes">Comparar decisões</a><span class="hint" id="decMsg" aria-live="polite"></span></div></form></details></section>
 
     <section class="related"><div class="section-title"><h2>Prazos deste documento</h2><a href="#/prazos">Ver todos os prazos</a></div>
       <div class="card">${dls.length ? `<div class="list">${dls.map((x) => `<div class="item rowitem"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div><div class="m">${esc(fmtDate(x.date))} · ${esc(x.kind)}${x.done ? ' · concluído' : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div></div>`).join('')}</div>` : '<span class="muted">Nenhum prazo associado a este documento.</span>'}
@@ -319,6 +325,18 @@ export default async function docView({ params, args, live }) {
     if (!v) return;
     try { await api('/diploma-checks', jsonOpts('PUT', { key: b.dataset.dip, status: v.status, note: v.note })); toast('Vigência registada.'); refresh(); } catch (e) { toast(e.message, true); }
   }));
+  $('#decSuggest').onclick = async () => {
+    try {
+      const sug = await api(`/documents/${id}/decision/suggest`);
+      const map = { question: '#dc_q', outcome: '#dc_o', grounds: '#dc_g', norms: '#dc_n' };
+      let filled = 0;
+      for (const [k, sel] of Object.entries(map)) {
+        const el = $(sel);
+        if (sug[k] && !el.value.trim()) { el.value = sug[k]; el.classList.add('suggested'); filled++; } // nunca substitui o que já escreveu
+      }
+      $('#decMsg').textContent = filled ? `Sugestão preenchida em ${plural(filled, 'campo', 'campos')} (marcados a amarelo). É um palpite: confirme no documento e corrija antes de guardar.` : 'Não encontrei nada para sugerir, ou os campos já estão preenchidos.';
+    } catch (e) { toast(e.message, true); }
+  };
   $('#decForm').onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target));

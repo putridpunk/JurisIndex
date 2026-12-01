@@ -2,7 +2,7 @@
 import { $, $$, dialog, toast } from './core.js';
 
 const KEY = 'jurisindex.a11y';
-export const DEFAULTS = { scale: 1, font: 'default', theme: 'light', lh: 'normal', ls: 'normal', ws: 'normal', width: 'wide', tap: 'normal', links: 'default', focus: 'default', motion: 'default', rate: 1 };
+export const DEFAULTS = { scale: 1, font: 'default', theme: 'light', lh: 'normal', ls: 'normal', ws: 'normal', width: 'wide', tap: 'normal', links: 'default', focus: 'default', motion: 'default', keys: 'on', rate: 1 };
 const ATTRS = { font: 'font', theme: 'theme', lh: 'lh', ls: 'ls', ws: 'ws', width: 'width', tap: 'tap', links: 'links', focus: 'focus', motion: 'motion' };
 const NEUTRAL = new Set(['default', 'light', 'normal', 'wide']);
 
@@ -10,7 +10,13 @@ let prefs = { ...DEFAULTS };
 
 /** O tema «auto» segue a definição de cores do sistema (claro ou escuro). */
 const effTheme = (t) => (t === 'auto' ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t);
-window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (prefs.theme === 'auto') applyPrefs(prefs); });
+// uma mudança de cores do sistema só reaplica o tema; não grava (não deve apagar escolhas feitas noutro separador)
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (prefs.theme === 'auto') applyPrefs(prefs, { persist: false }); });
+// escolhas feitas noutro separador passam a valer já neste
+window.addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { applyPrefs(JSON.parse(e.newValue), { persist: false }); } catch { /* valor inválido */ }
+});
 
 export function loadPrefs() {
   let stored = null;
@@ -21,7 +27,7 @@ export function loadPrefs() {
   return { ...DEFAULTS, theme: mq('(prefers-contrast: more)') ? 'contrast' : 'auto', motion: mq('(prefers-reduced-motion: reduce)') ? 'reduce' : 'default' };
 }
 
-export function applyPrefs(p = prefs) {
+export function applyPrefs(p = prefs, { persist = true } = {}) {
   prefs = { ...DEFAULTS, ...p };
   const root = document.documentElement;
   root.style.setProperty('--scale', String(prefs.scale));
@@ -31,7 +37,7 @@ export function applyPrefs(p = prefs) {
     const neutral = k === 'width' ? v === 'wide' : k === 'lh' || k === 'ls' || k === 'ws' ? v === 'normal' : NEUTRAL.has(v);
     neutral ? root.removeAttribute(`data-${attr}`) : root.setAttribute(`data-${attr}`, v);
   }
-  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* armazenamento indisponível */ }
+  if (persist) { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* armazenamento indisponível */ } }
   window.dispatchEvent(new CustomEvent('a11y-change'));
 }
 export const getPrefs = () => ({ ...prefs });
@@ -96,6 +102,7 @@ export async function openA11yDialog() {
     ${radios('links', [['default', 'Ligações normais'], ['underline', 'Sublinhar sempre as ligações']])}
     ${radios('focus', [['default', 'Realce de teclado normal'], ['strong', 'Realce de teclado forte']])}
     ${radios('motion', [['default', 'Animações normais'], ['reduce', 'Reduzir animações']])}
+    <h3>Atalhos de teclado</h3>${radios('keys', [['on', 'Atalhos de uma tecla ligados (g, n, f, ? e /)'], ['off', 'Atalhos de uma tecla desligados']])}
     ${ttsAvailable() ? `<h3>Leitura em voz alta</h3><div class="sizeRow"><button type="button" class="btn" id="a_read">Ler esta página</button><button type="button" class="btn" id="a_stop">Parar a leitura</button>
       <label for="a_rate" class="lbl" style="margin-left:6px">Velocidade</label>
       <select id="a_rate" style="width:auto">${[[0.7, 'Lenta'], [0.85, 'Um pouco lenta'], [1, 'Normal'], [1.2, 'Rápida'], [1.5, 'Muito rápida']].map(([v, l]) => `<option value="${v}" ${v === p.rate ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}

@@ -227,3 +227,60 @@ test('interface: uma pesquisa guardada mostra os novos e a faixa deixa marcá-lo
   assert.equal(list.find((x) => x.id === sid).news, 0);
   await page.close();
 });
+
+test('interface: atalhos de teclado navegam, não disparam ao escrever e podem ser desligados', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#view h1');
+  await page.keyboard.press('g');
+  await page.keyboard.press('b');
+  await page.waitForFunction(() => location.hash.startsWith('#/library'));
+  await page.keyboard.press('n');
+  await page.waitForFunction(() => location.hash === '#/upload');
+  await page.keyboard.press('?');
+  await page.waitForSelector('dialog[open] kbd');
+  assert.match(await page.textContent('dialog[open]'), /Ir para a biblioteca/);
+  await page.keyboard.press('Escape');
+  // ao escrever num campo, as letras são só letras
+  await page.goto(`${base}/#/library`);
+  await page.fill('#topQ', 'gn');
+  await page.focus('#topQ');
+  await page.keyboard.type('gb');
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#/library'));
+  // desligar os atalhos de uma tecla nas preferências de acessibilidade
+  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'off'; localStorage.setItem(k, JSON.stringify(p)); });
+  await page.reload();
+  await page.waitForSelector('#view h1');
+  await page.evaluate(() => document.activeElement?.blur?.()); // sem tocar em nada da página
+  await page.keyboard.press('n');
+  await page.waitForTimeout(300);
+  assert.ok((await page.evaluate(() => location.hash)).startsWith('#/library'), 'com os atalhos desligados, «n» não faz nada');
+  await page.close();
+});
+
+test('interface: sugerir a ficha de decisão não substitui o que já está escrito; lembrete aparece nos prazos', { skip, timeout: 60000 }, async () => {
+  const f = new FormData();
+  f.append('files', new Blob([Buffer.from('ACÓRDÃO\nA questão a decidir é saber se a renda pode ser atualizada pelo senhorio.\n\nPelo exposto, acordam em negar provimento ao recurso.', 'utf8')]), 'sug.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  const doc = await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Acórdão a sugerir' }) })).json();
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${doc.id}`);
+  await page.waitForSelector('#decSuggest');
+  await page.evaluate(() => { document.querySelector('#decBox').open = true; });
+  await page.fill('#dc_g', 'O que eu já tinha escrito');
+  await page.click('#decSuggest');
+  await page.waitForFunction(() => /Sugestão preenchida/.test(document.querySelector('#decMsg').textContent));
+  assert.equal(await page.inputValue('#dc_o'), 'Não provido');
+  assert.match(await page.inputValue('#dc_q'), /saber se a renda pode ser atualizada/);
+  assert.equal(await page.inputValue('#dc_g'), 'O que eu já tinha escrito', 'nunca substitui o que a pessoa escreveu');
+  // lembrete de voltar a ver este documento
+  await page.click('#bRemind');
+  await page.waitForSelector('dialog[open] #dl_date');
+  await page.fill('#dl_date', '2031-02-03');
+  await page.click('dialog[open] button.primary');
+  await page.waitForFunction(() => /Lembrete guardado/.test(document.body.innerText));
+  await page.goto(`${base}/#/prazos`);
+  await page.waitForSelector('.item.dl');
+  assert.equal(await page.locator('.item.dl', { hasText: 'voltar a ver' }).count(), 1);
+  await page.close();
+});

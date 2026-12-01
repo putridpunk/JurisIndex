@@ -1,6 +1,7 @@
 /* JurisIndex — frontend (módulos ES, sem dependências nem build) */
 import { view, $, $$, esc, hooks, go, remember, api, getSettings, confirmDlg, jsonOpts } from './core.js';
 import { initA11y, openA11yDialog } from './a11y.js';
+import { initShortcuts, keysOn } from './shortcuts.js';
 import dashboard from './views/dashboard.js';
 import library from './views/library.js';
 import searchView from './views/search.js';
@@ -93,8 +94,9 @@ $('#topSearch').addEventListener('submit', (e) => {
   remember(q);
   go('/search', { q });
 });
+initShortcuts();
 document.addEventListener('keydown', (e) => {
-  if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $('#topQ').focus(); }
+  if (e.key === '/' && keysOn() && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $('#topQ').focus(); }
 });
 
 $('#a11yBtn').onclick = openA11yDialog;

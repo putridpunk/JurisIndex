@@ -241,6 +241,11 @@ CREATE TABLE IF NOT EXISTS drawings (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drawings_doc ON drawings(doc_id, page);
+CREATE TABLE IF NOT EXISTS doc_sig (
+  doc_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  text_hash TEXT NOT NULL,
+  sig TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS decisions (
   doc_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
   question TEXT NOT NULL DEFAULT '',
@@ -1317,7 +1322,7 @@ export function dedupeStoredFiles() {
 }
 
 /* ---------- prazos e lembretes ---------- */
-export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'outro'];
+export const DEADLINE_KINDS = ['prazo', 'audiência', 'caducidade', 'prescrição', 'voltar a ver', 'outro'];
 const todayLocal = () => new Date().toLocaleDateString('sv-SE');
 const DEADLINE_SQL = `SELECT dl.*, d.title AS doc_title, c.name AS collection_name FROM deadlines dl
   LEFT JOIN documents d ON d.id = dl.doc_id LEFT JOIN collections c ON c.id = dl.collection_id`;

@@ -12,6 +12,9 @@ import { checkUpdate, downloadInstaller } from './update.js';
 import { annotatePdf } from './annotpdf.js';
 import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
 import { fillTemplate } from '../public/template.js';
+import { suggestDecision } from './decision-suggest.js';
+import { scanLibrary, nearPairs, scan as nearScan } from './near.js';
+import { previewDecisions, importDecisions } from './decision-import.js';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkIntegrity, repair, lastIntegrity } from './integrity.js';
@@ -169,9 +172,26 @@ export function mountExtra2(app, c) {
     }).send(docx ? await summaryDocx(s) : await summaryPdf(s));
   }));
 
+  /* ---------- documentos quase iguais ---------- */
+  app.post('/api/duplicates/near/scan', requireLocal, wrap(async (req, res) => res.json({ started: await scanLibrary() })));
+  app.get('/api/duplicates/near', (req, res) => res.json({ scan: { ...nearScan }, pairs: nearPairs() }));
+
   /* ---------- ficha de decisão ---------- */
   app.get('/api/documents/:id/decision', (req, res) => { const id = idParam(req); docOr404(id); res.json(store.getDecision(id)); });
+  app.get('/api/documents/:id/decision/suggest', (req, res) => { const id = idParam(req); docOr404(id); res.json(suggestDecision(store.getContent(id))); });
   app.put('/api/documents/:id/decision', (req, res) => { const id = idParam(req); docOr404(id); res.json({ saved: !!tryMsg(() => store.setDecision(id, req.body ?? {})) }); });
+  app.post('/api/decisions/preview', express.text({ type: () => true, limit: '4mb' }), (req, res) => {
+    const text = typeof req.body === 'string' ? req.body : '';
+    if (!text.trim()) throw httpErr(400, 'O ficheiro está vazio.');
+    const r = previewDecisions(text);
+    if (r.error) throw httpErr(422, r.error);
+    res.json(r);
+  });
+  app.post('/api/decisions/import', (req, res) => {
+    const items = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (!items.length) throw httpErr(400, 'Nenhuma ficha escolhida.');
+    res.json(importDecisions(items, { overwrite: !!req.body?.overwrite }));
+  });
   app.get('/api/decisions', (req, res) => res.json(store.listDecisions({ q: String(req.query.q ?? '').slice(0, 200), outcome: String(req.query.outcome ?? ''), tribunal: String(req.query.tribunal ?? ''), collection: req.query.collection })));
   app.get('/api/decisions.csv', (req, res) => {
     const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };

@@ -1,4 +1,4 @@
-import { view, $, esc, api, qs, go, plural, fmtDate, getFacets, download } from '../core.js';
+import { view, $, $$, esc, api, qs, go, plural, fmtDate, getFacets, download, jsonOpts, toast, invalidate, refresh } from '../core.js';
 
 const OUTCOMES = ['Procedente', 'Parcialmente procedente', 'Improcedente', 'Provido', 'Parcialmente provido', 'Não provido', 'Confirmada', 'Revogada', 'Anulada', 'Outra'];
 
@@ -12,7 +12,8 @@ export default async function decisions({ params, live }) {
   const sel = (id, label, name, opts) => `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-k="${name}"><option value="">Todos</option>${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === query[name] ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
   view.innerHTML = `
     <div class="page-head"><div><h1>Comparar decisões</h1><p>As fichas de decisão que preencheu (questão, decisão e fundamento), lado a lado. Preencha-as na ficha de cada documento, na secção «Ficha de decisão».</p></div>
-      <div class="actions"><button class="btn" id="decCsv" ${rows.length ? '' : 'disabled'}>Exportar (.csv)</button></div></div>
+      <div class="actions"><button class="btn" id="decImport">Importar de um .csv</button><input type="file" id="decPick" class="sr" accept=".csv,.txt" aria-label="Ficheiro .csv com fichas de decisão"><button class="btn" id="decCsv" ${rows.length ? '' : 'disabled'}>Exportar (.csv)</button></div></div>
+    <div id="decImpPanel" aria-live="polite"></div>
     <form class="card" id="decFilters" role="search"><div class="grid4">
       <div class="field"><label for="dq">Procurar</label><input id="dq" type="search" value="${esc(query.q)}" placeholder="Palavra na questão, no fundamento…"></div>
       ${sel('do', 'Decisão', 'outcome', OUTCOMES.map((o) => [o, o]))}
@@ -27,6 +28,35 @@ export default async function decisions({ params, live }) {
   $('#decFilters').onsubmit = (e) => {
     e.preventDefault();
     go('/decisoes', { q: $('#dq').value.trim(), outcome: $('#do').value, tribunal: $('#dt').value, collection: $('#dc').value });
+  };
+  $('#decImport').onclick = () => $('#decPick').click();
+  $('#decPick').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const panel = $('#decImpPanel');
+    panel.innerHTML = '<div class="loading"><span class="spin"></span>A ler o ficheiro…</div>';
+    let r;
+    try { r = await api('/decisions/preview', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: await file.text() }); } catch (e) { panel.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+    const ok = r.rows.filter((x) => x.docId && x.status === 'ok');
+    panel.innerHTML = `<section class="card" style="margin-bottom:18px"><h2>Importar fichas de decisão</h2>
+      <p class="hint">Cada linha é ligada ao documento pelo <b>título</b> (ou pela coluna «Id»). O ficheiro exportado por esta página tem o formato certo. ${plural(ok.length, 'linha pode ser importada', 'linhas podem ser importadas')} de ${r.rows.length}.</p>
+      <div class="tablewrap" style="max-height:300px;overflow:auto"><table class="docs"><thead><tr><th class="cb"><label class="sr" for="impAll">Selecionar todas</label><input type="checkbox" id="impAll" checked></th><th>Linha</th><th>Documento</th><th>Decisão</th><th>Estado</th></tr></thead><tbody>
+      ${r.rows.map((x, i) => `<tr><td class="cb"><label class="sr" for="imp${i}">Importar a linha ${x.line}</label><input type="checkbox" id="imp${i}" data-imp="${i}" ${x.docId && x.status === 'ok' ? 'checked' : 'disabled'}></td><td>${x.line}</td>
+        <td>${esc(x.matched || x.title)}</td><td>${esc(x.outcome)}</td><td>${x.status === 'ok' ? (x.existing ? 'Já tem ficha' : 'Pronta') : esc(x.status)}${x.warning ? `<div class="muted">${esc(x.warning)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="impOver"> Substituir as fichas que já existem (por omissão, ficam como estão)</label>
+      <div class="actions" style="margin-top:10px"><button class="btn primary" id="impGo" ${ok.length ? '' : 'disabled'}>Importar as linhas escolhidas</button></div><div id="impOut"></div></section>`;
+    $('#impAll').onchange = (ev) => $$('[data-imp]:not(:disabled)', panel).forEach((c) => (c.checked = ev.target.checked));
+    $('#impGo').onclick = async () => {
+      const chosen = $$('[data-imp]:checked', panel).map((c) => r.rows[+c.dataset.imp]);
+      if (!chosen.length) return toast('Escolha pelo menos uma linha.', true);
+      try {
+        const out = await api('/decisions/import', jsonOpts('POST', { rows: chosen, overwrite: $('#impOver').checked }));
+        invalidate();
+        $('#impOut').innerHTML = `<div class="notice ok"><b>${plural(out.saved, 'ficha importada', 'fichas importadas')}</b>${out.skipped ? `, ${plural(out.skipped, 'já existia e ficou como estava', 'já existiam e ficaram como estavam')}` : ''}${out.errors ? `, ${plural(out.errors, 'com erro', 'com erros')}` : ''}. <a href="#/decisoes" id="impRefresh">Ver a tabela</a></div>`;
+        $('#impRefresh').onclick = (ev) => { ev.preventDefault(); refresh(); };
+      } catch (e) { $('#impOut').innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+    };
   };
   $('#decCsv').onclick = () => download('/api/decisions.csv?' + qs(query));
 }

@@ -461,6 +461,7 @@ html[data-theme='contrast'] .chip.tag[class*=c-] { background: #000; color: #7fe
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .item.dl.overdue { border-left: 5px solid var(--danger); } .item.dl.soon { border-left: 5px solid var(--gold); }
 .chip.news { background: var(--gold-soft); color: var(--gold-fg); font-weight: 700; margin-left: 6px; }
+.suggested { background: var(--suggest-bg); border-color: var(--suggest-bd); }
 .dectable td, .dectable th { vertical-align: top; }
 .dectable .grounds { max-width: 46ch; white-space: pre-wrap; }
 .dectable th[scope=row] { text-align: left; min-width: 200px; font-weight: 600; }

@@ -4,7 +4,7 @@ import { deadlineDialog } from '../components.js';
 const WEEK = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const daysTo = (iso) => Math.round((Date.parse(iso + 'T00:00:00') - Date.parse(today() + 'T00:00:00')) / 864e5);
-const when = (iso) => { const n = daysTo(iso); return n < 0 ? `terminou há ${plural(-n, 'dia', 'dias')}` : n === 0 ? 'termina hoje' : n === 1 ? 'termina amanhã' : `faltam ${n} dias`; };
+const when = (iso, kind) => { const n = daysTo(iso); const r = kind === 'voltar a ver'; return n < 0 ? `${r ? 'passou' : 'terminou'} há ${plural(-n, 'dia', 'dias')}` : n === 0 ? (r ? 'é hoje' : 'termina hoje') : n === 1 ? (r ? 'é amanhã' : 'termina amanhã') : `faltam ${n} dias`; };
 
 export default async function deadlines({ live }) {
   const [list, rem] = await Promise.all([api('/deadlines'), api('/reminders').catch(() => ({ available: false }))]);
@@ -14,7 +14,7 @@ export default async function deadlines({ live }) {
     const n = daysTo(x.date);
     const cls = x.done ? '' : n < 0 ? 'overdue' : n <= 7 ? 'soon' : '';
     return `<div class="item rowitem dl ${cls}"><div class="grow"><div class="t">${x.done ? '<s>' : ''}${esc(x.title)}${x.done ? '</s>' : ''}</div>
-      <div class="m"><b>${esc(fmtDate(x.date))}</b> (${WEEK[new Date(x.date + 'T12:00:00').getDay()]}) · ${esc(x.kind)}${x.done ? ' · concluído' : ' · ' + when(x.date)}
+      <div class="m"><b>${esc(fmtDate(x.date))}</b> (${WEEK[new Date(x.date + 'T12:00:00').getDay()]}) · ${esc(x.kind)}${x.done ? ' · concluído' : ' · ' + when(x.date, x.kind)}
       ${x.docId ? ` · <a href="#/doc/${x.docId}">${esc(x.docTitle)}</a>` : ''}${x.collectionName ? ' · ' + esc(x.collectionName) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
       <button class="btn sm" data-done="${x.id}" data-v="${x.done ? 0 : 1}">${x.done ? 'Reabrir' : 'Marcar como cumprido'}</button>
       <button class="btn sm" data-edit="${x.id}" aria-label="Editar ${esc(x.title)}">Editar</button>
