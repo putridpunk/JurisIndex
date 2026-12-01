@@ -52,7 +52,7 @@ after(async () => {
 });
 
 const settled = (page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 8000 }); // sem animações a meio (o contraste mede-se no estado final)
-const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira', '/audiencia'];
+const ROUTES = ['/', '/library', '/search?q=renda', '/doc/1', '/prazos', '/clausulas', '/comparar', '/mapa', '/decisoes', '/colecoes', '/manutencao', '/upload', '/ajuda', '/excertos', '/lixeira', '/audiencia', '/prazos?vista=mes'];
 
 for (const route of ROUTES) {
   test(`interface: ${route} abre sem erros e sem falhas graves de acessibilidade`, { skip, timeout: 60000 }, async () => {
@@ -535,5 +535,48 @@ test('interface: nos excertos, a categoria filtra a lista', { skip, timeout: 600
   await page.waitForFunction((n) => document.querySelectorAll('.excerpt').length < n, all);
   assert.ok((await page.locator('.excerpt .cat-verde').count()) >= 1);
   assert.equal(await page.locator('.excerpt .cat-amarelo').count(), 0);
+  await page.close();
+});
+
+test('interface: calendário de prazos mostra o mês, assinala feriados e cria um prazo ao carregar no dia', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/prazos?vista=mes&mes=2030-01`);
+  await page.waitForSelector('table.cal');
+  assert.match(await page.locator('#calTitle').innerText(), /janeiro de 2030/i);
+  assert.match(await page.locator('td:has(button[data-newday="2030-01-15"]) .calitem').innerText(), /Contestação/);
+  assert.equal(await page.locator('td.hol:has(button[data-newday="2030-01-01"]) .hn').innerText(), 'Ano Novo');
+  assert.equal(await page.locator('table.cal tbody tr').first().locator('td').count(), 7);
+  await page.locator('button[data-newday="2030-01-20"]').click();
+  await page.waitForSelector('dialog[open] input[type=date]');
+  assert.equal(await page.locator('dialog[open] input[type=date]').inputValue(), '2030-01-20');
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Mês seguinte' }).click();
+  await page.waitForFunction(() => /fevereiro de 2030/i.test(document.querySelector('#calTitle')?.textContent || ''));
+  await page.close();
+});
+
+test('interface: nos excertos e nas cláusulas, j e k movem o cursor e as teclas abrem as ações', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/clausulas`);
+  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); });
+  await page.reload();
+  await page.waitForSelector('article.clause');
+  await page.locator('#view').focus();
+  await page.keyboard.press('j');
+  await page.waitForSelector('article.clause.kb');
+  await page.keyboard.press('e');
+  await page.waitForSelector('dialog[open] #cl_t');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+  await page.goto(`${base}/#/excertos`);
+  await page.waitForSelector('.excerpt');
+  await page.locator('#view').focus();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.excerpt')].findIndex((r) => r.classList.contains('kb'))), 1);
+  await page.keyboard.press('k');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.excerpt')].findIndex((r) => r.classList.contains('kb'))), 0);
+  await page.keyboard.press('o');
+  await page.waitForFunction(() => location.hash.startsWith('#/doc/'));
   await page.close();
 });

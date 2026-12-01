@@ -56,6 +56,8 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 - **Filtros por tribunal, relator e ano** (reconhecidos no texto dos acórdãos), colunas da tabela à escolha e **etiquetas com cor**.
 - **Ligações oficiais** (Diário da República e EUR-Lex) para os diplomas citados. A aplicação **não** verifica sozinha se um diploma foi revogado (o EUR-Lex bloqueia robôs e o Diário da República é uma página dinâmica): em vez disso, **regista a vigência que a pessoa confirmou**, com a data, e avisa quando passam mais de 6 meses.
 - **Pesquisa por significado (opcional):** com um modelo de vetores do Ollama, a pesquisa avançada encontra passagens pelo sentido; o índice cria-se neste computador.
+- **Perguntas a uma coleção:** o assistente local responde só com as passagens mais próximas dos documentos da coleção, com fontes numeradas; a pesquisa por significado também cobre excertos e cláusulas.
+- **Calendário de prazos** (vista de mês com feriados), **exportação da audiência em PDF e Word** e **legenda das categorias no PDF com realces**.
 - **Categorias dos realces:** facto, direito, citação e a contestar, com filtro no visualizador e nos excertos.
 - **Preparar audiência:** uma página por processo com prazos, documentos recentes, passagens por categoria e decisões, para ecrã inteiro ou impressão.
 - **Atalhos nas listas:** `j`/`k`, `x`, `o`, `e`, `s` e Shift + clique na biblioteca.

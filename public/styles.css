@@ -601,9 +601,31 @@ dialog.palette input:focus-visible { outline-offset: -3px; }
 .cat-rosa { background: #ffd9ea; border-color: #cf3f86; }
 .catsel { max-width: 12rem; }
 .annfilter { max-width: 22rem; }
-/* cursor do teclado na lista de documentos */
+/* cursor do teclado nas listas */
 tbody tr.kb { outline: 3px solid var(--navy-2); outline-offset: -3px; }
-html[data-theme='dark'] tbody tr.kb, html[data-theme='contrast'] tbody tr.kb { outline-color: var(--gold); }
+.item.kb, article.kb { outline: 3px solid var(--navy-2); outline-offset: 2px; }
+html[data-theme='dark'] .kb, html[data-theme='contrast'] .kb { outline-color: var(--gold); }
+/* calendário de prazos */
+.viewtabs { display: flex; gap: 8px; margin: 14px 0; }
+.calnav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.calnav h2 { margin: 0; min-width: 11rem; text-align: center; text-transform: capitalize; }
+table.cal { width: 100%; table-layout: fixed; border-collapse: collapse; background: var(--card); }
+table.cal th { padding: 6px; background: var(--surface-head); border: 1px solid var(--line); font-size: .85rem; }
+table.cal td { vertical-align: top; height: 96px; padding: 4px; border: 1px solid var(--line); overflow: hidden; }
+table.cal td.empty { background: var(--surface-hover); }
+table.cal td.we { background: var(--surface-hover); }
+table.cal td.hol { background: var(--gold-soft); }
+table.cal td.today { outline: 3px solid var(--navy-2); outline-offset: -3px; }
+html[data-theme='dark'] table.cal td.today, html[data-theme='contrast'] table.cal td.today { outline-color: var(--gold); }
+table.cal .dn { display: flex; align-items: baseline; gap: 6px; }
+table.cal .daynew { border: 0; background: none; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; padding: 0 4px; border-radius: 4px; }
+table.cal .daynew:hover { background: var(--surface-sel); }
+table.cal .hn { font-size: .72rem; color: var(--ink-2, var(--ink)); line-height: 1.1; }
+table.cal ul { list-style: none; margin: 4px 0 0; padding: 0; }
+table.cal li { margin: 2px 0; }
+.calitem { display: block; width: 100%; text-align: left; font: inherit; font-size: .78rem; padding: 2px 5px; border: 1px solid var(--line); border-left: 4px solid var(--navy-2); border-radius: 4px; background: var(--card); color: var(--ink); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calitem.overdue { border-left-color: var(--danger); font-weight: 700; }
+.calitem.done { text-decoration: line-through; color: var(--ink-3); }
 /* preparar audiência */
 .aud { max-width: 980px; }
 .audbar { margin-bottom: 14px; }

@@ -268,6 +268,14 @@ CREATE TABLE IF NOT EXISTS embeddings (
   vec BLOB NOT NULL,
   PRIMARY KEY (doc_id, chunk)
 );
+CREATE TABLE IF NOT EXISTS emb_items (
+  kind TEXT NOT NULL,
+  item_id INTEGER NOT NULL,
+  text_hash TEXT NOT NULL,
+  model TEXT NOT NULL,
+  vec BLOB NOT NULL,
+  PRIMARY KEY (kind, item_id)
+);
 CREATE TABLE IF NOT EXISTS diploma_checks (
   key TEXT PRIMARY KEY,
   status TEXT NOT NULL,

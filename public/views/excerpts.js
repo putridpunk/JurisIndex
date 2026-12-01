@@ -1,6 +1,7 @@
 import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, fmtDate, fmtTs } from '../core.js';
 import { cite, STYLES } from '../cite.js';
 import { CATS, catChip } from '../categories.js';
+import { bindListKeys, press } from '../listkeys.js';
 
 const STYLE_KEY = 'jurisindex.citeStyle';
 export const currentStyle = () => (STYLES[localStorage.getItem(STYLE_KEY)] ? localStorage.getItem(STYLE_KEY) : 'np405');
@@ -35,6 +36,7 @@ export default async function excerpts({ params, live }) {
           <a class="btn sm" href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">Abrir no documento</a>
           <button class="btn sm" data-edit="${x.id}">Editar</button><button class="btn sm danger" data-del="${x.id}">Apagar</button></div></article>`).join('')
     : `<div class="card empty"><h2>${q ? 'Nenhum excerto encontrado' : 'Ainda não guardou excertos'}</h2><p>${q ? 'Experimente outros termos.' : 'Na ficha de um documento, escreva ou cole uma passagem e carregue em “Guardar excerto”.'}</p></div>`}`;
+  bindListKeys({ hash: '#/excertos', rows: () => $$('.excerpt'), actions: { o: (r) => press(r, 'a.btn'), c: (r) => press(r, '[data-copy]'), e: (r) => press(r, '[data-edit]') } });
   const byId = (id) => list.find((x) => String(x.id) === String(id));
   const exGo = () => { const p = new URLSearchParams(); if ($('#exq').value.trim()) p.set('q', $('#exq').value.trim()); if ($('#exCat').value) p.set('cat', $('#exCat').value); location.hash = '#/excertos' + (p.size ? '?' + p : ''); };
   $('#exSearch').onsubmit = (e) => { e.preventDefault(); exGo(); };

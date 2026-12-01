@@ -1,5 +1,7 @@
 import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, invalidate, download } from '../core.js';
 
+import { askCollection } from '../ask.js';
+
 export default async function collections({ params, live }) {
   const list = await api('/collections');
   if (!live()) return;
@@ -12,6 +14,7 @@ export default async function collections({ params, live }) {
         <a class="btn sm" href="#/cronologia?collection=${c.id}">Cronologia</a>
         <a class="btn sm" href="#/mapa?collection=${c.id}">Mapa</a>
         <a class="btn sm" href="#/audiencia?collection=${c.id}" aria-label="Preparar audiência de ${esc(c.name)}">Preparar audiência</a>
+        <button class="btn sm" data-ask="${c.id}" aria-label="Perguntar a ${esc(c.name)}">Perguntar</button>
         <button class="btn sm" data-sum="${c.id}" aria-label="Resumo de ${esc(c.name)}">Resumo (PDF ou Word)</button>
         <button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.name)}">Editar</button>
         <button class="btn sm danger" data-del="${c.id}" aria-label="Apagar ${esc(c.name)}">Apagar</button></div>`).join('')}</div>`
@@ -23,6 +26,7 @@ export default async function collections({ params, live }) {
     const v = await dialog({ title: 'Nova coleção', fields: form(), ok: 'Criar coleção' });
     if (v?.name.trim()) save(async () => { await api('/collections', jsonOpts('POST', v)); toast('Coleção criada.'); });
   };
+  $$('[data-ask]').forEach((b) => (b.onclick = () => askCollection(b.dataset.ask, list.find((x) => String(x.id) === b.dataset.ask).name)));
   $$('[data-sum]').forEach((b) => (b.onclick = async () => {
     const c = list.find((x) => String(x.id) === b.dataset.sum);
     const v = await dialog({ title: 'Resumo de «' + c.name + '»', ok: 'Criar resumo',

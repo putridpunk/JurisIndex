@@ -64,6 +64,23 @@ export function buildPrompt(doc, text, task, question) {
   return head + 'Resume este documento em português de Portugal: primeiro uma frase com o assunto, depois os pontos principais (no máximo 8, em lista) e, no fim, as conclusões ou decisões, se existirem.';
 }
 
+/** Pergunta a uma coleção: o modelo só vê as passagens escolhidas, numeradas, e tem de citar o número da fonte. */
+export async function askSources({ url, model, question, sources, fetchImpl = fetch, timeoutMs = 240_000 }) {
+  if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
+  if (!String(question || '').trim()) throw new Error('Escreva a sua pergunta.');
+  if (!sources.length) throw new Error('Não encontrei passagens que ajudem a responder. Confirme que o índice da pesquisa por significado está criado.');
+  const body = sources.map((s, i) => `[${i + 1}] «${s.title}»${s.page ? `, p. ${s.page}` : ''}:\n${s.text}`).join('\n\n');
+  const prompt = `Fontes (passagens dos documentos):\n\n${body}\n\nPergunta: ${String(question).slice(0, 1500)}\n` +
+    'Responde de forma clara e curta, só com o que estas fontes dizem, e indica entre parênteses retos o número da fonte de cada afirmação, por exemplo [2]. Se as fontes não chegarem para responder, di-lo.';
+  const j = await call(localUrl(url), '/api/chat', {
+    model, stream: false, options: { temperature: 0.2 },
+    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
+  }, fetchImpl, timeoutMs);
+  const answer = String(j.message?.content ?? '').trim();
+  if (!answer) throw new Error('O assistente não devolveu resposta.');
+  return { answer, model, sources: sources.map((s, i) => ({ n: i + 1, docId: s.docId, title: s.title, page: s.page, text: s.text.slice(0, 300) })) };
+}
+
 export async function ask({ url, model, doc, pages, task, question, fetchImpl = fetch, timeoutMs = 240_000 }) {
   if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
   if (task === 'pergunta' && !String(question || '').trim()) throw new Error('Escreva a sua pergunta.');

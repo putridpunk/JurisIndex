@@ -183,7 +183,7 @@ export default async function maintenance({ live }) {
       const j = s.job;
       box.innerHTML = `<div class="notice info"><b>Pesquisa por significado:</b> ${plural(s.indexed, 'documento indexado', 'documentos indexados')} em ${s.eligible}${j.running ? ` · a processar ${j.done} de ${j.total}…` : ''}
         ${j.error ? `<br><span class="err-text">${esc(j.error)}</span>` : ''}
-        <div class="actions" style="margin-top:8px"><button class="btn sm" id="semGo" ${j.running || s.indexed >= s.eligible ? 'disabled' : ''}>${s.indexed ? 'Atualizar o índice' : 'Criar o índice'}</button></div>
+        <div class="actions" style="margin-top:8px"><button class="btn sm" id="semGo" ${j.running || (s.indexed >= s.eligible && !s.pendingItems) ? 'disabled' : ''}>${s.indexed ? 'Atualizar o índice' : 'Criar o índice'}</button></div>
         <p class="hint">O índice cria-se neste computador e pode demorar alguns minutos em bibliotecas grandes. Pode continuar a usar a aplicação.</p></div>`;
       const go = $('#semGo');
       if (go) go.onclick = async () => { try { await api('/semantic/index', jsonOpts('POST', {})); } catch (e) { toast(e.message, true); } semShow(); };

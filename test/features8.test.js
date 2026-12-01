@@ -10,7 +10,7 @@ const DATA = process.env.JURIS_DATA;
 const { app } = await import('../src/server.js');
 const { closePools } = await import('../src/pool.js');
 const { chunksOf } = await import('../src/semantic.js');
-let server, base, fake, fakeUrl;
+let server, base, fake, fakeUrl, lastChat = null;
 
 /** Ollama de mentira: o vetor de cada texto conta as palavras (sem acentos) em 64 posições. Basta para testar o percurso todo. */
 const words = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[a-z]{3,}/g) || [];
@@ -23,6 +23,7 @@ before(async () => {
       const body = JSON.parse(b || '{}');
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/embed') res.end(JSON.stringify({ embeddings: body.input.map(vec) }));
+      else if (req.url === '/api/chat') { lastChat = body; res.end(JSON.stringify({ message: { content: 'O senhorio pode resolver o contrato [1].' } })); }
       else { res.statusCode = 404; res.end('{}'); }
     });
   });
@@ -126,4 +127,69 @@ test('preparar audiência: reúne prazos, passagens por categoria e decisões da
   assert.equal(p.notes.length, 0, 'as notas privadas só vêm se forem pedidas');
   assert.equal((await j(`/api/collections/${col}/prep?notes=1`)).body.notes.length, 1);
   assert.equal((await j('/api/collections/99999/prep')).status, 404);
+});
+
+test('pesquisa por significado: também em excertos e cláusulas, e atualiza ao mudar o texto', async () => {
+  const d = await ingestText('misto.txt', RENDA, { title: 'Documento de origem dos excertos' });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 0, quote: 'O inquilino não pagou a renda da habitação durante três meses', color: 'verde' });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 0, quote: 'A seguradora paga a indemnização pelos danos do veículo', color: 'azul' });
+  await send('POST', '/api/clauses', { title: 'Cláusula de resolução por falta de pagamento da renda', body: 'O senhorio pode resolver o contrato se o inquilino não pagar a renda.' });
+  await send('POST', '/api/clauses', { title: 'Cláusula de seguro automóvel', body: 'A seguradora indemniza os danos causados ao veículo no acidente.' });
+  let st = (await j('/api/semantic/status')).body;
+  assert.ok(st.pendingItems >= 4, 'os 2 excertos e as 2 cláusulas novas (e os dos testes anteriores)');
+  assert.equal((await send('POST', '/api/semantic/index', {})).body.started, true);
+  for (let i = 0; i < 100; i++) { st = (await j('/api/semantic/status')).body; if (!st.job.running && st.pendingItems === 0) break; await new Promise((r) => setTimeout(r, 50)); }
+  assert.equal(st.pendingItems, 0); assert.equal(st.job.error, '');
+  const ex = (await j('/api/semantic/search?scope=excerpts&q=' + encodeURIComponent('inquilino renda habitação'))).body;
+  assert.equal(ex.scope, 'excerpts'); assert.match(ex.results[0].quote, /inquilino/); assert.equal(ex.results[0].color, 'verde');
+  const cl = (await j('/api/semantic/search?scope=clauses&q=' + encodeURIComponent('seguradora veículo danos'))).body.results;
+  assert.match(cl[0].title, /seguro/);
+  // mudar o texto de uma cláusula volta a pô-la na fila
+  const id = cl[0].id;
+  await send('PUT', `/api/clauses/${id}`, { title: 'Cláusula de seguro automóvel', body: 'Texto novo sobre danos e seguradoras no veículo segurado.' });
+  assert.equal((await j('/api/semantic/status')).body.pendingItems, 1);
+});
+
+test('perguntar a uma coleção: o assistente só vê as passagens da coleção e devolve as fontes numeradas', async () => {
+  const a = await ingestText('col-a.txt', RENDA, { title: 'Contrato de arrendamento' });
+  const b = await ingestText('col-b.txt', ACIDENTE + ' Texto fora da coleção sobre veículos e seguros.', { title: 'Documento de fora' });
+  const col = (await send('POST', '/api/collections', { name: 'Arrendamento' })).body.id;
+  await send('POST', `/api/collections/${col}/docs`, { ids: [a.id] });
+  await send('POST', '/api/semantic/index', {});
+  for (let i = 0; i < 100; i++) { const s = (await j('/api/semantic/status')).body; if (!s.job.running && s.pendingItems === 0 && s.indexed >= 2) break; await new Promise((r) => setTimeout(r, 50)); }
+  await send('PUT', '/api/settings', { aiModel: 'fake-chat' });
+  const r = await send('POST', `/api/collections/${col}/ask`, { question: 'Quando pode o senhorio resolver o contrato?' });
+  assert.equal(r.status, 200);
+  assert.match(r.body.answer, /\[1\]/);
+  assert.equal(r.body.sources[0].docId, a.id);
+  assert.ok(r.body.sources.every((s) => s.docId === a.id), 'nenhuma fonte de fora da coleção');
+  const prompt = lastChat.messages.at(-1).content;
+  assert.match(prompt, /\[1\] «Contrato de arrendamento»/);
+  assert.ok(!prompt.includes('Documento de fora'));
+  assert.equal((await send('POST', `/api/collections/${col}/ask`, { question: '' })).status, 400);
+  assert.equal((await send('POST', '/api/collections/99999/ask', { question: 'x' })).status, 404);
+  void b;
+});
+
+test('preparar audiência: PDF e Word com as categorias escolhidas; feriados para o calendário', async () => {
+  const d = await ingestText('exp.txt', ACIDENTE, { title: 'Peça para exportar' });
+  const col = (await send('POST', '/api/collections', { name: 'Exportação' })).body.id;
+  await send('POST', `/api/collections/${col}/docs`, { ids: [d.id] });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 1, quote: 'Passagem de direito', color: 'verde' });
+  await send('POST', `/api/documents/${d.id}/annotations`, { kind: 'excerpt', page: 1, quote: 'Passagem de facto', color: '' });
+  await send('POST', '/api/deadlines', { title: 'Prazo antigo', date: '2020-01-10', kind: 'prazo', collectionId: col });
+  const only = (await j(`/api/collections/${col}/prep?cat=verde`)).body;
+  assert.equal(only.excerpts.length, 1); assert.equal(only.excerpts[0].quote, 'Passagem de direito');
+  assert.equal(only.open[0].title, 'Prazo antigo');
+  const pdf = await fetch(base + `/api/collections/${col}/prep/export?format=pdf&cat=verde,amarelo`);
+  assert.equal(pdf.status, 200);
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  assert.equal(bytes.subarray(0, 4).toString(), '%PDF');
+  const docx = await fetch(base + `/api/collections/${col}/prep/export?format=docx`);
+  assert.equal(docx.status, 200);
+  assert.equal(Buffer.from(await docx.arrayBuffer()).subarray(0, 2).toString(), 'PK');
+  assert.equal((await j('/api/collections/99999/prep/export')).status, 404);
+  const h = (await j('/api/holidays?year=2026')).body;
+  assert.equal(h['2026-12-25'], 'Natal'); assert.equal(h['2026-04-03'], 'Sexta-feira Santa');
+  assert.equal((await j('/api/holidays?year=abc')).status, 400);
 });

@@ -87,9 +87,11 @@ test('PDF com realces: desenha as zonas e cria comentários, sem alterar o origi
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-disposition'), /com%20realces/);
   const out = await PdfLib.load(Buffer.from(await r.arrayBuffer()));
-  assert.equal(out.getPageCount(), 2);
+  assert.equal(out.getPageCount(), 3, 'as 2 páginas do original e a página da legenda das categorias');
   const annots = out.getPage(0).node.Annots();
   assert.equal(annots.size(), 1, 'um comentário');
+  const sem = await PdfLib.load(Buffer.from(await (await fetch(base + `/api/documents/${doc.id}/annotated.pdf?legenda=0`)).arrayBuffer()));
+  assert.equal(sem.getPageCount(), 2, 'sem legenda');
   assert.ok(Buffer.from(await (await fetch(base + `/api/documents/${doc.id}/file`)).arrayBuffer()).equals(await pdfBufferSame(doc.id)), 'o original não muda');
 });
 async function pdfBufferSame(id) {

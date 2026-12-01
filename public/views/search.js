@@ -1,4 +1,6 @@
-import { tagChip, view, $, esc, qs, plural, api, jsonOpts, dialog, toast, getFacets, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, short } from '../core.js';
+import { tagChip, view, $, $$, esc, qs, plural, api, jsonOpts, dialog, toast, getFacets, options, go, remember, refresh, extBadge, favMark, ocrMark, kwChips, fmtDate, short } from '../core.js';
+import { catChip } from '../categories.js';
+import { bindListKeys, press } from '../listkeys.js';
 import { pager, newsLink, newsBanner, bindNewsBanner } from '../components.js';
 
 const ADV = ['title', 'author', 'keywords', 'description', 'content', 'nature'];
@@ -10,7 +12,7 @@ export default async function searchView({ params, live }) {
   const hasQuery = ['q', ...ADV_ALL].some((k) => params[k]);
   let r = null, semErr = '';
   if (bySense) {
-    if (params.q) { try { r = await api('/semantic/search?' + qs({ q: params.q })); } catch (e) { semErr = e.message; } }
+    if (params.q) { try { r = await api('/semantic/search?' + qs({ q: params.q, scope: params.alvo })); } catch (e) { semErr = e.message; } }
   } else if (hasQuery) r = await api('/search?' + qs({ pageSize: 20, sort: 'relevance', ...params }));
   if (!live()) return;
   const advOpen = ADV_ALL.some((k) => params[k]);
@@ -24,7 +26,8 @@ export default async function searchView({ params, live }) {
       ${sem.enabled ? `<fieldset class="opts" style="margin:8px 0"><legend>Como pesquisar</legend>
         <label class="check"><input type="radio" name="modo" value="" ${bySense ? '' : 'checked'}> Por palavras (exata, com filtros)</label>
         <label class="check"><input type="radio" name="modo" value="sentido" ${bySense ? 'checked' : ''}> Por significado (frases e ideias, sem filtros)</label>
-        ${sem.indexed < sem.eligible ? `<span class="hint">O índice cobre ${sem.indexed} de ${sem.eligible} documentos. Complete-o em Manutenção.</span>` : ''}</fieldset>` : ''}
+        <div class="field" style="max-width:20rem"><label for="alvo">Procurar por significado em</label><select id="alvo" name="alvo"><option value="">Documentos</option><option value="excerpts" ${params.alvo === 'excerpts' ? 'selected' : ''}>Excertos guardados</option><option value="clauses" ${params.alvo === 'clauses' ? 'selected' : ''}>Cláusulas e modelos</option></select></div>
+        ${sem.indexed < sem.eligible || sem.pendingItems ? `<span class="hint">O índice está incompleto (${sem.indexed} de ${sem.eligible} documentos${sem.pendingItems ? `, ${sem.pendingItems} excertos ou cláusulas por indexar` : ''}). Complete-o em Manutenção.</span>` : ''}</fieldset>` : ''}
       ${hist.length ? `<div class="history"><span class="muted">Pesquisas recentes:</span>${hist.map((h) => `<a class="chip" href="#/search?${qs({ q: h })}">${esc(h)}</a>`).join('')}<button type="button" class="btn link" id="clearHist">Limpar histórico</button></div>` : ''}
       ${searchSaved.length ? `<div class="history"><span class="muted">Pesquisas guardadas:</span>${searchSaved.map((s) => `<span class="chip savedchip"><a href="#/search?${esc(s.query)}">${esc(s.name)}</a>${newsLink(s)}<button type="button" class="chipx" data-del="${s.id}" aria-label="Apagar a pesquisa guardada ${esc(s.name)}">Apagar</button></span>`).join('')}</div>` : ''}
       <details class="adv" ${advOpen ? 'open' : ''}><summary>Pesquisar por critérios e filtros</summary><div class="advbody">
@@ -37,6 +40,7 @@ export default async function searchView({ params, live }) {
     </form>
     <div id="results">${bySense ? renderSense(r, semErr, params) : newsBanner(params, '/search') + (r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>')}</div>`;
   bindNewsBanner(params, '/search');
+  bindListKeys({ hash: '#/search', rows: () => $$('#results article.result'), actions: { o: (r) => press(r, 'a.r-title, .r-meta a') } });
   $('#sf').onsubmit = (e) => {
     e.preventDefault();
     const o = {};
@@ -62,6 +66,16 @@ function renderSense(r, err, params) {
   if (err) return `<div class="notice err">${esc(err)}</div>`;
   if (!r) return '<div class="card empty"><h2>Descreva o que procura</h2><p>Escreva uma frase ou uma ideia, por exemplo «cessação do contrato sem motivo válido». A aplicação procura as passagens com sentido parecido, mesmo que usem outras palavras.</p></div>';
   if (!r.results.length) return '<div class="card empty"><h2>Nada com sentido parecido</h2><p>O índice pode estar vazio. Crie-o em Manutenção, no assistente.</p></div>';
+  if (r.scope === 'excerpts') {
+    return `<div class="toolbar"><span>${plural(r.results.length, 'excerto', 'excertos')} de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
+      r.results.map((x) => `<article class="result excerpt">${catChip(x.color)}<blockquote>“${esc(short(x.quote, 400))}”</blockquote>
+        <div class="r-meta"><a href="#/doc/${x.docId}${x.page ? '?' + qs({ page: x.page }) : ''}">${esc(x.title)}</a>${x.page ? `<span>· p. ${x.page}</span>` : ''}<span class="muted"> · proximidade ${Math.round(x.score * 100)}%</span></div></article>`).join('');
+  }
+  if (r.scope === 'clauses') {
+    return `<div class="toolbar"><span>${plural(r.results.length, 'cláusula', 'cláusulas')} de sentido parecido.</span></div>` +
+      r.results.map((c) => `<article class="result"><a class="r-title" href="#/clausulas?${qs({ q: c.title })}">${esc(c.title)}</a>
+        <div class="r-meta">${c.category ? esc(c.category) + ' · ' : ''}<span class="muted">proximidade ${Math.round(c.score * 100)}%</span></div><p class="snip">${esc(short(c.body, 300))}</p></article>`).join('');
+  }
   return `<div class="toolbar"><span>${plural(r.results.length, 'documento', 'documentos')} com passagens de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
     r.results.map((d) => `<article class="result">
       <a class="r-title" href="#/doc/${d.id}${d.page ? '?' + qs({ page: d.page }) : ''}">${esc(d.title)}</a>

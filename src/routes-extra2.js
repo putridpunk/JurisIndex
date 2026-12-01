@@ -5,13 +5,14 @@ import path from 'node:path';
 import * as store from './db.js';
 import { FILES_DIR, TMP_DIR } from './db.js';
 import { FileError } from './extract.js';
-import { countDeadline } from './prazos.js';
+import { countDeadline, holidays } from './prazos.js';
 import { compareTexts } from './diff.js';
-import { ask, listModels, DEFAULT_URL } from './ai.js';
+import { ask, askSources, listModels, DEFAULT_URL } from './ai.js';
 import { checkUpdate, downloadInstaller } from './update.js';
-import { status as semStatus, indexLibrary, search as semSearch } from './semantic.js';
+import { status as semStatus, indexLibrary, search as semSearch, searchItems as semItems, passages as semPassages } from './semantic.js';
 import { annotatePdf } from './annotpdf.js';
 import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
+import { buildPrep, prepPdf, prepDocx } from './prep.js';
 import { fillTemplate } from '../public/template.js';
 import { suggestDecision } from './decision-suggest.js';
 import { scanLibrary, nearPairs, scan as nearScan } from './near.js';
@@ -37,6 +38,12 @@ export function mountExtra2(app, c) {
   app.get('/api/deadlines', (req, res) => {
     const done = req.query.done === '1' ? true : req.query.done === '0' ? false : undefined;
     res.json(store.listDeadlines({ done, docId: req.query.docId, collectionId: req.query.collectionId }));
+  });
+  /** Feriados nacionais de um ano (para o calendário): { 'AAAA-MM-DD': nome } */
+  app.get('/api/holidays', (req, res) => {
+    const y = Number(req.query.year);
+    if (!Number.isInteger(y) || y < 1970 || y > 2200) throw httpErr(400, 'Ano inválido.');
+    res.json(Object.fromEntries(holidays(y)));
   });
   app.get('/api/deadlines/due', (req, res) => res.json(store.dueSoon()));
   app.post('/api/deadlines', (req, res) => res.status(201).json({ id: tryMsg(() => store.addDeadline(req.body)) }));
@@ -94,7 +101,7 @@ export function mountExtra2(app, c) {
     const drawings = store.listDrawings(id);
     if (!anns.length && !drawings.length) throw httpErr(400, 'Este documento ainda não tem realces, comentários nem desenhos.');
     let out;
-    try { out = await annotatePdf(await fs.readFile(path.join(FILES_DIR, row.stored_name)), anns, drawings); } catch (e) { throw httpErr(422, 'Não foi possível criar o PDF com realces. Se o PDF estiver protegido, não é possível.'); }
+    try { out = await annotatePdf(await fs.readFile(path.join(FILES_DIR, row.stored_name)), anns, drawings, { legend: req.query.legenda !== '0' }); } catch (e) { throw httpErr(422, 'Não foi possível criar o PDF com realces. Se o PDF estiver protegido, não é possível.'); }
     const name = row.file_name.replace(/\.pdf$/i, '') + ' (com realces).pdf';
     res.set({ 'content-type': 'application/pdf', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }).send(Buffer.from(out.bytes));
   }));
@@ -174,12 +181,22 @@ export function mountExtra2(app, c) {
   }));
 
   /** Tudo o que se quer ter à mão numa audiência: documentos, prazos, passagens por categoria e fichas de decisão da coleção. */
-  app.get('/api/collections/:id/prep', (req, res) => {
-    const id = idParam(req);
-    const s = buildSummary(id, { notes: req.query.notes === '1' });
-    if (!s) throw httpErr(404, 'Coleção não encontrada.');
-    res.json({ ...s, decisions: store.listDecisions({ collection: id }) });
-  });
+  const prepOf = (req) => {
+    const p = buildPrep(idParam(req), { notes: req.query.notes === '1', cats: String(req.query.cat ?? '').split(',') });
+    if (!p) throw httpErr(404, 'Coleção não encontrada.');
+    return p;
+  };
+  app.get('/api/collections/:id/prep', (req, res) => res.json(prepOf(req)));
+  /** A mesma preparação, num ficheiro PDF ou Word, com as categorias e as notas escolhidas. */
+  app.get('/api/collections/:id/prep/export', wrap(async (req, res) => {
+    const p = prepOf(req);
+    const docx = req.query.format === 'docx';
+    const base = `Audiência - ${p.collection.name}`.replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 100);
+    res.set({
+      'content-type': docx ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf',
+      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(base + (docx ? '.docx' : '.pdf'))}`,
+    }).send(docx ? await prepDocx(p) : await prepPdf(p));
+  }));
 
   /* ---------- documentos quase iguais ---------- */
   app.post('/api/duplicates/near/scan', requireLocal, wrap(async (req, res) => res.json({ started: await scanLibrary() })));
@@ -276,7 +293,23 @@ export function mountExtra2(app, c) {
     if (!semOn()) throw httpErr(403, 'A pesquisa por significado está desligada. Pode ativá-la em Manutenção.');
     const q = String(req.query.q ?? '').trim();
     if (!q) throw httpErr(400, 'Escreva o que procura.');
-    try { res.json({ results: await semSearch(q, semCfg()) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
+    const scope = ['excerpts', 'clauses'].includes(req.query.scope) ? req.query.scope : 'docs';
+    try { res.json({ scope, results: scope === 'docs' ? await semSearch(q, semCfg()) : await semItems(q, scope, semCfg()) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
+  }));
+  /** Pergunta a uma coleção inteira: escolhe as passagens mais próximas e deixa o assistente responder com citações. */
+  app.post('/api/collections/:id/ask', wrap(async (req, res) => {
+    const id = idParam(req);
+    if (!store.getCollection(id)) throw httpErr(404, 'Coleção não encontrada.');
+    if (!flag('aiEnabled')) throw httpErr(403, 'O assistente está desativado. Pode ativá-lo em Manutenção.');
+    if (!semOn()) throw httpErr(403, 'Escolha também o modelo da pesquisa por significado em Manutenção e crie o índice.');
+    const question = String(req.body.question ?? '').trim();
+    if (!question) throw httpErr(400, 'Escreva a sua pergunta.');
+    const docIds = store.search({ collection: String(id), unlimited: true }).results.map((d) => d.id);
+    if (!docIds.length) throw httpErr(400, 'Esta coleção ainda não tem documentos.');
+    try {
+      const sources = await semPassages(question, { ...semCfg(), docIds, limit: 8 });
+      res.json(await askSources({ url: semCfg().url, model: store.getSetting('aiModel') || '', question, sources }));
+    } catch (e) { throw httpErr(422, ptError(e, 'O assistente não conseguiu responder.')); }
   }));
 
   /* ---------- novas versões (opcional) ---------- */

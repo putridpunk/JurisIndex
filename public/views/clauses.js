@@ -1,5 +1,6 @@
 import { view, $, $$, esc, api, jsonOpts, dialog, confirmDlg, toast, refresh, plural, qs } from '../core.js';
 import { templateFields, fillTemplate } from '../template.js';
+import { bindListKeys, press } from '../listkeys.js';
 
 export default async function clauses({ params, live }) {
   const q = params.q || '';
@@ -21,6 +22,7 @@ export default async function clauses({ params, live }) {
       <div class="actions">${templateFields(c.body).length ? `<button class="btn sm primary" data-use="${c.id}" aria-label="Usar ${esc(c.title)} como modelo">Usar como modelo</button>` : ''}<button class="btn sm" data-copy="${c.id}">Copiar texto</button><button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.title)}">Editar</button><button class="btn sm danger" data-del="${c.id}" aria-label="Apagar ${esc(c.title)}">Apagar</button></div></article>`).join('')}</div>
       <p class="hint">${plural(list.length, 'cláusula', 'cláusulas')}.${list.length > limit ? ` A mostrar as primeiras ${limit}. <a class="btn sm" href="#/clausulas?${qs({ ...params, limit: limit + 200 })}">Mostrar mais</a>` : ''}</p>`
     : `<div class="card empty"><h2>${q ? 'Nenhuma cláusula encontrada' : 'Ainda não tem cláusulas'}</h2><p>${q ? 'Experimente outras palavras.' : 'Crie uma cláusula, ou realce um excerto num documento e escolha “Guardar como cláusula”.'}</p></div>`}`;
+  bindListKeys({ hash: '#/clausulas', rows: () => $$('article.clause'), actions: { c: (r) => press(r, '[data-copy]'), e: (r) => press(r, '[data-edit]'), u: (r) => press(r, '[data-use]') } });
   const act = async (fn, msg) => { try { await fn(); toast(msg); refresh(); } catch (e) { toast(e.message, true); } };
   $('#clSearch').onsubmit = (e) => { e.preventDefault(); location.hash = '#/clausulas' + ($('#clq').value.trim() ? '?' + qs({ q: $('#clq').value.trim() }) : ''); };
   $('#newCl').onclick = async () => { const v = await dialog({ title: 'Nova cláusula', fields: form(), ok: 'Guardar cláusula' }); if (v) act(() => api('/clauses', jsonOpts('POST', v)), 'Cláusula guardada.'); };

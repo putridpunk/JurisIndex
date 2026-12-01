@@ -12,6 +12,8 @@ const GO = { p: ['/', 'o painel inicial'], b: ['/library', 'a biblioteca'], c: [
 export const SHORTCUTS = [
   ['j ou k', 'Na biblioteca: descer e subir na lista de documentos'], ['x', 'Na biblioteca: selecionar ou desselecionar o documento marcado'], ['o ou Enter', 'Na biblioteca: abrir o documento marcado'],
   ['e', 'Na biblioteca: adicionar etiqueta ao documento marcado ou aos selecionados'], ['s', 'Na biblioteca: marcar como favorito'], ['Shift + clique', 'Na biblioteca: selecionar um intervalo de documentos'],
+  ['j ou k', 'Nos excertos, prazos, cláusulas e resultados da pesquisa: descer e subir na lista'], ['o ou Enter', 'Nessas listas: abrir o item marcado (documento ou resultado)'],
+  ['c, e, u, x', 'Nessas listas: copiar (excertos, cláusulas), editar, usar como modelo (cláusulas) e marcar como cumprido (prazos)'],
   ['Ctrl + K', 'Abrir «Ir para…»: saltar para qualquer página, ação ou documento'], ['/', 'Ir para a caixa de pesquisa'], ['n', 'Adicionar um documento'], ['?', 'Mostrar esta folha de atalhos'], ['f', 'Ligar ou desligar a leitura focada (na ficha de um documento)'],
   ...Object.entries(GO).map(([k, [, label]]) => [`g e depois ${k}`, `Ir para ${label}`]),
   ['Ctrl + Alt + Mais ou Menos', 'Aumentar ou diminuir o texto'], ['Ctrl + Enter', 'Guardar e passar ao seguinte (na revisão de documentos)'], ['Esc', 'Fechar uma janela, o tutorial ou a leitura focada'],

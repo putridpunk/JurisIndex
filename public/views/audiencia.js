@@ -1,4 +1,5 @@
-import { view, $, $$, esc, plural, api, fmtDate, toast } from '../core.js';
+import { view, $, $$, esc, plural, api, fmtDate, toast, download } from '../core.js';
+import { askCollection } from '../ask.js';
 import { CATS, catOf, catChip } from '../categories.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -26,7 +27,7 @@ export default async function audiencia({ params, live }) {
 
   view.innerHTML = `<div class="aud" id="aud">
     <div class="page-head noprint"><div><h1>Audiência: ${esc(p.collection.name)}</h1>${p.collection.description ? `<p>${esc(p.collection.description)}</p>` : ''}</div>
-      <div class="actions"><button class="btn" id="audFull" aria-pressed="false">Ecrã inteiro</button><button class="btn primary" id="audPrint">Imprimir</button><a class="btn" href="#/audiencia">Outra coleção</a></div></div>
+      <div class="actions"><button class="btn" id="audFull" aria-pressed="false">Ecrã inteiro</button><button class="btn" id="audAsk">Perguntar</button><button class="btn" id="audPdf">Descarregar PDF</button><button class="btn" id="audDocx">Descarregar Word</button><button class="btn primary" id="audPrint">Imprimir</button><a class="btn" href="#/audiencia">Outra coleção</a></div></div>
     <div class="audbar noprint"><fieldset class="opts"><legend>Passagens a mostrar</legend>${Object.entries(CATS).map(([c, l]) => `<label class="check"><input type="checkbox" data-cat="${c}" ${cats.has(c) ? 'checked' : ''}> ${l}</label>`).join('')}
       <label class="check"><input type="checkbox" id="audNotes" ${withNotes ? 'checked' : ''}> Incluir as minhas notas privadas</label></fieldset></div>
     <h1 class="printonly">Audiência: ${esc(p.collection.name)}</h1>
@@ -53,6 +54,10 @@ export default async function audiencia({ params, live }) {
   $$('[data-cat]').forEach((c) => (c.onchange = () => go({ cat: $$('[data-cat]').filter((x) => x.checked).map((x) => x.dataset.cat).join(',') || 'amarelo' })));
   $('#audNotes').onchange = (e) => go({ notas: e.target.checked ? '1' : '' });
   $('#audPrint').onclick = () => window.print();
+  const file = (format) => download(`/api/collections/${encodeURIComponent(params.collection)}/prep/export?format=${format}&cat=${[...cats].join(',')}&notes=${withNotes ? 1 : 0}`);
+  $('#audPdf').onclick = () => file('pdf');
+  $('#audDocx').onclick = () => file('docx');
+  $('#audAsk').onclick = () => askCollection(params.collection, p.collection.name);
   $('#audFull').onclick = async () => {
     const on = document.body.classList.toggle('aud-full');
     $('#audFull').setAttribute('aria-pressed', String(on));

@@ -2,7 +2,9 @@
  * Pesquisa por significado: o texto de cada documento é cortado em passagens, cada passagem é transformada num vetor
  * pelo Ollama que corre NESTE computador, e a pergunta é comparada com todas as passagens (semelhança do cosseno).
  * Complementa a pesquisa por palavras: encontra «cessação ilícita do contrato» mesmo que o texto diga «despedimento sem justa causa».
+ * O mesmo índice serve os excertos guardados, as cláusulas e as perguntas a uma coleção inteira.
  */
+import crypto from 'node:crypto';
 import * as store from './db.js';
 import { embed } from './ai.js';
 
@@ -34,25 +36,42 @@ const unit = (v) => {
 };
 const toBlob = (f) => Buffer.from(f.buffer, f.byteOffset, f.byteLength);
 const fromBlob = (b) => { const c = Buffer.from(b); return new Float32Array(c.buffer, c.byteOffset, c.byteLength / 4); };
+const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+const sha = (t) => crypto.createHash('sha1').update(t).digest('hex');
 
-let memo = null; // matriz de vetores em memória (apagada sempre que o índice muda)
-export const forget = () => { memo = null; };
+let memo = null; // vetores das passagens em memória (apagados sempre que o índice muda)
+const memoItems = new Map(); // idem, para excertos e cláusulas
+export const forget = () => { memo = null; memoItems.clear(); };
+
+/* ---------- excertos e cláusulas ---------- */
+/** Textos que também entram no índice: [{ kind: 'clauses' | 'excerpts', id, text, hash }] */
+function itemRows() {
+  const out = [];
+  for (const c of store.db.prepare('SELECT id, title, category, body FROM clauses').all()) out.push({ kind: 'clauses', id: c.id, text: `${c.title}. ${c.category}. ${c.body}`.slice(0, 1500) });
+  for (const a of store.db.prepare("SELECT a.id, a.quote, a.note FROM annotations a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' WHERE a.kind = 'excerpt'").all()) out.push({ kind: 'excerpts', id: a.id, text: `${a.quote} ${a.note}`.trim().slice(0, 1500) });
+  return out.filter((o) => o.text.length >= 10).map((o) => ({ ...o, hash: sha(o.text) }));
+}
+function pendingItems(model) {
+  const have = new Map(store.db.prepare('SELECT kind, item_id, text_hash, model FROM emb_items').all().map((r) => [r.kind + ':' + r.item_id, r]));
+  return itemRows().filter((o) => { const h = have.get(o.kind + ':' + o.id); return !h || h.text_hash !== o.hash || h.model !== model; });
+}
 
 export function status(model) {
   const eligible = store.db.prepare("SELECT count(*) AS n FROM documents WHERE deleted_at = '' AND text_len >= 50").get().n;
   const indexed = store.db.prepare(
     "SELECT count(*) AS n FROM emb_docs e JOIN documents d ON d.id = e.doc_id WHERE d.deleted_at = '' AND e.model = ? AND e.text_hash = d.text_hash").get(model || '').n;
   const chunks = store.db.prepare('SELECT count(*) AS n FROM embeddings').get().n;
-  return { eligible, indexed, chunks, job: { ...job } };
+  return { eligible, indexed, chunks, pendingItems: pendingItems(model || '').length, job: { ...job } };
 }
 
-/** Cria (ou atualiza) o índice dos documentos novos ou alterados. Corre em segundo plano; devolve false se já estiver a correr. */
+/** Cria (ou atualiza) o índice dos documentos, excertos e cláusulas novos ou alterados. Corre em segundo plano; devolve false se já estiver a correr. */
 export function indexLibrary({ url, model, fetchImpl = fetch }) {
   if (job.running) return false;
   const rows = store.db.prepare(
     `SELECT d.id, d.text_hash, d.paged FROM documents d LEFT JOIN emb_docs e ON e.doc_id = d.id
      WHERE d.deleted_at = '' AND d.text_len >= 50 AND (e.doc_id IS NULL OR e.text_hash <> d.text_hash OR e.model <> ?)`).all(model);
-  Object.assign(job, { running: true, done: 0, total: rows.length, error: '' });
+  const items = pendingItems(model);
+  Object.assign(job, { running: true, done: 0, total: rows.length + items.length, error: '' });
   (async () => {
     const delOld = store.db.prepare('DELETE FROM embeddings WHERE doc_id = ?');
     const put = store.db.prepare('INSERT INTO embeddings (doc_id, chunk, page, preview, vec) VALUES (?,?,?,?,?)');
@@ -68,12 +87,21 @@ export function indexLibrary({ url, model, fetchImpl = fetch }) {
         store.db.exec('BEGIN');
         try {
           delOld.run(r.id);
-          parts.forEach((p, k) => put.run(r.id, k, p.page, p.text.slice(0, 400), toBlob(vecs[k])));
+          parts.forEach((p, k) => put.run(r.id, k, p.page, p.text, toBlob(vecs[k])));
           mark.run(r.id, r.text_hash, model, parts.length);
           store.db.exec('COMMIT');
         } catch (e) { store.db.exec('ROLLBACK'); throw e; }
         forget();
         job.done++;
+        await new Promise((res) => setImmediate(res));
+      }
+      const putItem = store.db.prepare('INSERT INTO emb_items (kind, item_id, text_hash, model, vec) VALUES (?,?,?,?,?) ON CONFLICT(kind, item_id) DO UPDATE SET text_hash = excluded.text_hash, model = excluded.model, vec = excluded.vec');
+      for (let i = 0; i < items.length; i += BATCH) {
+        const part = items.slice(i, i + BATCH);
+        const got = await embed({ url, model, input: part.map((o) => o.text), fetchImpl });
+        part.forEach((o, k) => putItem.run(o.kind, o.id, o.hash, model, toBlob(unit(got[k]))));
+        forget();
+        job.done += part.length;
         await new Promise((res) => setImmediate(res));
       }
     } catch (e) { job.error = e.message; }
@@ -88,17 +116,23 @@ function load() {
   memo = rows.map((r) => ({ id: r.doc_id, page: r.page, preview: r.preview, v: fromBlob(r.vec) }));
   return memo;
 }
+function loadItems(kind) {
+  if (!memoItems.has(kind)) memoItems.set(kind, store.db.prepare('SELECT item_id, vec FROM emb_items WHERE kind = ?').all(kind).map((r) => ({ id: r.item_id, v: fromBlob(r.vec) })));
+  return memoItems.get(kind);
+}
+const queryVec = async (q, { url, model, fetchImpl = fetch }) => {
+  const [qv] = await embed({ url, model, input: [String(q).trim().slice(0, 1000)], fetchImpl });
+  return unit(qv);
+};
 
 /** Documentos mais próximos do sentido da pergunta, com a melhor passagem de cada um. */
 export async function search(q, { url, model, limit = 20, fetchImpl = fetch }) {
-  const text = String(q || '').trim().slice(0, 1000);
-  if (!text) return [];
-  const [qv] = await embed({ url, model, input: [text], fetchImpl });
-  const query = unit(qv);
+  if (!String(q || '').trim()) return [];
+  const query = await queryVec(q, { url, model, fetchImpl });
   const best = new Map();
   for (const c of load()) {
     if (c.v.length !== query.length) continue; // índice feito com outro modelo
-    let s = 0; for (let i = 0; i < query.length; i++) s += query[i] * c.v[i];
+    const s = dot(query, c.v);
     const cur = best.get(c.id);
     if (!cur || s > cur.score) best.set(c.id, { id: c.id, score: s, page: c.page, snippet: c.preview });
   }
@@ -107,4 +141,28 @@ export async function search(q, { url, model, limit = 20, fetchImpl = fetch }) {
   const info = new Map(store.db.prepare(
     `SELECT id, title, author, nature, doc_date AS date, ext FROM documents WHERE deleted_at = '' AND id IN (${top.map(() => '?').join(',')})`).all(...top.map((t) => t.id)).map((d) => [d.id, d]));
   return top.filter((t) => info.has(t.id)).slice(0, limit).map((t) => ({ ...info.get(t.id), page: t.page, snippet: t.snippet, score: Math.round(t.score * 100) / 100 }));
+}
+
+/** Excertos guardados ou cláusulas mais próximos do sentido da pergunta. */
+export async function searchItems(q, kind, { url, model, limit = 20, fetchImpl = fetch }) {
+  if (!String(q || '').trim()) return [];
+  const query = await queryVec(q, { url, model, fetchImpl });
+  const top = loadItems(kind).filter((c) => c.v.length === query.length).map((c) => ({ id: c.id, score: dot(query, c.v) })).sort((a, b) => b.score - a.score).slice(0, limit * 2);
+  if (!top.length) return [];
+  const ids = top.map((t) => t.id), marks = ids.map(() => '?').join(',');
+  const rows = kind === 'clauses'
+    ? store.db.prepare(`SELECT id, title, category, body FROM clauses WHERE id IN (${marks})`).all(...ids)
+    : store.db.prepare(`SELECT a.id, a.doc_id AS docId, a.page, a.quote, a.note, a.color, d.title FROM annotations a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' WHERE a.kind = 'excerpt' AND a.id IN (${marks})`).all(...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return top.filter((t) => byId.has(t.id)).slice(0, limit).map((t) => ({ ...byId.get(t.id), score: Math.round(t.score * 100) / 100 }));
+}
+
+/** As passagens que melhor respondem a uma pergunta, só dentro de certos documentos (por exemplo, os de uma coleção). */
+export async function passages(q, { docIds, url, model, limit = 8, fetchImpl = fetch }) {
+  const query = await queryVec(q, { url, model, fetchImpl });
+  const ok = new Set(docIds);
+  const top = load().filter((c) => ok.has(c.id) && c.v.length === query.length).map((c) => ({ ...c, score: dot(query, c.v) })).sort((a, b) => b.score - a.score).slice(0, limit);
+  if (!top.length) return [];
+  const info = new Map(store.db.prepare(`SELECT id, title FROM documents WHERE id IN (${[...new Set(top.map((t) => t.id))].map(() => '?').join(',')})`).all(...new Set(top.map((t) => t.id))).map((d) => [d.id, d.title]));
+  return top.map((t) => ({ docId: t.id, title: info.get(t.id) || '', page: t.page, text: t.preview, score: Math.round(t.score * 100) / 100 }));
 }
