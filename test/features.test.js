@@ -105,7 +105,7 @@ test('OCR em segundo plano torna PDF digitalizado pesquisável', async () => {
 });
 
 test('coleções, pesquisas guardadas e sugestões de termos', async () => {
-  const a = await ingest('parecer-rgpd-trabalho.docx', sample('parecer-rgpd-trabalho.docx'), { keywords: ['rgpd'] });
+  const a = await ingest('parecer-rgpd-trabalho.docx', sample('parecer-rgpd-trabalho.docx'), { keywords: ['rgpd'], author: 'Ricardo Matos' });
   const c = (await send('POST', '/api/collections', { name: 'Caso Silva', description: 'Dossiê' })).body;
   assert.equal((await send('POST', '/api/collections', { name: 'caso silva' })).status, 400); // nomes únicos sem distinguir caixa
   assert.equal((await send('POST', `/api/collections/${c.id}/docs`, { ids: [a.doc.id] })).body.updated, 1);

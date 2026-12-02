@@ -5,11 +5,13 @@ import { metaFields, bindMetaFields, exportDialog, collectionDialog, citeDialog,
 import { mountPdfViewer } from '../pdfviewer.js';
 import { officialLinks } from '../official.js';
 import { CATS, catOf, catOptions, catChip } from '../categories.js';
+import { nearChip } from '../nearchip.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
   const [d, f, rel, links, ann, arts, sim, settings, dls, drw, dec] = await Promise.all([api('/documents/' + id), getFacets(), api(`/documents/${id}/related`), api(`/documents/${id}/links`),
     api(`/documents/${id}/annotations`), api(`/documents/${id}/articles`), api(`/documents/${id}/similar`), getSettings(), api(`/deadlines?docId=${id}`), api(`/documents/${id}/drawings`).catch(() => []), api(`/documents/${id}/decision`).catch(() => null)]);
+  const near = await api(`/documents/${id}/near`).catch(() => []);
   const matches = params.q ? await api(`/documents/${id}/matches?${qs({ q: params.q })}`) : [];
   if (!live()) return;
 
@@ -54,7 +56,7 @@ export default async function docView({ params, args, live }) {
         <div class="sec"><h3>Informação bibliográfica</h3><dl>
           ${dd('Natureza do documento', d.nature ? `<a class="chip nature" href="#/library?${qs({ natureIs: d.nature })}">${esc(d.nature)}</a>` : '')}
           ${dd('Autor(es)', d.authors.map((a) => `<a href="#/library?${qs({ authorIs: a })}">${esc(a)}</a>`).join('; '))}
-          ${dd('Data de publicação', esc(fmtDate(d.date)))}${dd('Fonte', esc(d.source))}${d.tribunal ? dd('Tribunal', `<a href="#/library?${qs({ tribunalIs: d.tribunal })}">${esc(d.tribunal)}</a>`) : ''}${d.relator ? dd('Relator(a)', `<a href="#/library?${qs({ relatorIs: d.relator })}">${esc(d.relator)}</a>`) : ''}
+          ${dd('Data de publicação', d.date ? esc(fmtDate(d.date)) : '<span class="muted">sem data</span>')}${dd('Fonte', esc(d.source))}${d.tribunal ? dd('Tribunal', `<a href="#/library?${qs({ tribunalIs: d.tribunal })}">${esc(d.tribunal)}</a>`) : ''}${d.relator ? dd('Relator(a)', `<a href="#/library?${qs({ relatorIs: d.relator })}">${esc(d.relator)}</a>`) : ''}
           ${d.identifiers.length ? dd('Identificadores', `<div class="chips">${d.identifiers.map((i) => `<a class="chip" href="#/search?${qs({ q: i.label.replace(/^Processo n\.º /, '') })}" title="Pesquisar este identificador">${esc(i.label)}</a>`).join('')}</div><div class="hint" style="margin-top:6px">${d.identifiers.map((i) => extLinks(i)).filter(Boolean).join('<br>')}</div>`) : ''}</dl></div>
         <div class="sec"><h3>Classificação</h3><dl>
           ${dd('Palavras-chave', `<div class="chips">${kwChips(d.keywords)}</div>`)}
@@ -63,7 +65,11 @@ export default async function docView({ params, args, live }) {
           ${dd('Descrição', esc(d.description))}</dl></div>
         <div class="sec"><h3>Ficheiro</h3><dl>
           ${dd('Documento original', `${extBadge(d.ext)}${esc(d.fileName)}`)}
-          ${dd('Detalhes', `${fmtSize(d.size)}${d.paged ? ` · ${plural(d.pageCount, 'página', 'páginas')}` : ''} · ${d.textLength.toLocaleString('pt-PT')} caracteres pesquisáveis<br>Adicionado a ${esc(fmtTs(d.createdAt))}`)}</dl></div>
+          ${dd('Detalhes', `${fmtSize(d.size)}${d.paged ? ` · ${plural(d.pageCount, 'página', 'páginas')}` : ''} · ${d.textLength.toLocaleString('pt-PT')} caracteres pesquisáveis<br>Adicionado a ${esc(fmtTs(d.createdAt))}`)}</dl>
+          <details class="more"><summary>Detalhes adicionais</summary><dl>
+            ${dd('Guardado por', d.savedBy ? esc(d.savedBy) : '<span class="muted">não indicado no ficheiro</span>')}
+            ${dd('Ficheiro criado em', d.fileCreated ? esc(fmtDate(d.fileCreated)) : '<span class="muted">não indicado no ficheiro</span>')}
+            <p class="hint">Estes dados vêm do próprio ficheiro e dizem quem o guardou e quando, não quem o escreveu nem quando foi publicado.</p></dl></details></div>
       </div>
       <div class="actions" style="padding-top:14px;border-top:1px solid var(--line)">
         <button class="btn" id="bRep">Substituir ficheiro</button>
@@ -203,7 +209,7 @@ export default async function docView({ params, args, live }) {
   const hasLinks = links.cites.length || links.citedBy.length || links.external.length;
   view.innerHTML = `
     <a class="crumb" href="#/library">← Voltar à biblioteca</a>
-    <div class="page-head"><h1 id="docTitle"></h1><button class="btn focus-exit" id="focusExit" type="button">Sair da leitura focada (Esc)</button></div>
+    <div class="page-head"><h1 id="docTitle"></h1>${nearChip(near, 'doc')}<button class="btn focus-exit" id="focusExit" type="button">Sair da leitura focada (Esc)</button></div>
     <div class="docgrid">
       <div class="viewer" id="viewerHost">${d.ext === 'pdf' ? '<div class="loading"><span class="spin"></span>A abrir o documento…</div>' : `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`}</div>
       <aside class="card" id="meta" aria-label="Ficha do documento"></aside>

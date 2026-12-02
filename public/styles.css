@@ -592,6 +592,21 @@ dialog.palette input:focus-visible { outline-offset: -3px; }
 .pal-none { padding: 16px; color: var(--ink-3); cursor: default; }
 .pal-foot { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .9rem; }
 #palBtn kbd { margin-left: 6px; font-size: .78rem; padding: 0 6px; }
+/* aviso «quase duplicado» com balão explicativo */
+.chip.near { background: var(--gold-soft); color: var(--gold-fg); border-color: var(--suggest-bd); font-weight: 600; cursor: help; font-family: inherit; }
+.neartip { position: relative; display: inline-block; vertical-align: middle; }
+.neartip .tipbox { position: absolute; z-index: 40; left: 0; top: calc(100% + 8px); width: min(380px, 86vw); padding: 14px 16px; background: var(--card); color: var(--ink); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); font-size: .92rem; line-height: 1.5; text-align: left; display: grid; gap: 8px; visibility: hidden; opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s, visibility .15s; }
+.neartip .tipbox::before { content: ''; position: absolute; left: 0; right: 0; top: -10px; height: 10px; } /* ponte para o rato passar da etiqueta ao balão */
+.neartip:hover .tipbox, .neartip:focus-within .tipbox { visibility: visible; opacity: 1; transform: none; }
+.tipbox .tipp { display: block; }
+.tipbox .tiplist { margin: 0; padding-left: 18px; }
+.tipbox .tiplist li { margin: 2px 0; }
+.page-head .neartip { margin: 0 auto 0 14px; }
+details.more { margin-top: 12px; }
+details.more summary { cursor: pointer; color: var(--ink-2); font-weight: 600; min-height: var(--tap); display: flex; align-items: center; }
+details.more dl { margin-top: 6px; }
+html[data-motion='reduce'] .neartip .tipbox { transition: none; transform: none; }
+
 
 /* categorias dos realces */
 .cat { display: inline-block; font-size: .78rem; font-weight: 600; padding: 1px 10px; border-radius: 99px; margin-bottom: 6px; color: #1f2937; border: 1px solid transparent; }

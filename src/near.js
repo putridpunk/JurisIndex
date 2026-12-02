@@ -3,7 +3,7 @@
  * e comparação por bandas (LSH). Complementa os duplicados exatos. As assinaturas guardam-se e só se refazem se o texto mudar.
  */
 import * as store from './db.js';
-import { norm } from './util.js';
+import { norm, textHash } from './util.js';
 
 export const PERMS = 64, SHINGLE = 4, BANDS = 16, ROWS = PERMS / BANDS, MIN_SIM = 0.8, MIN_WORDS = 60;
 
@@ -85,4 +85,45 @@ export function nearPairs(limit = 200) {
   const docs = ids.length ? store.db.prepare(`SELECT id, title, doc_date, ext, size, file_name, created_at FROM documents WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
   const info = new Map(docs.map((d) => [d.id, { id: d.id, title: d.title, date: d.doc_date, ext: d.ext, size: d.size, fileName: d.file_name, createdAt: d.created_at }]));
   return pairs.map((p) => ({ similarity: Math.round(p.similarity * 100), a: info.get(p.a), b: info.get(p.b) }));
+}
+
+/* ---------- aviso de «quase duplicado» no carregamento e na ficha ---------- */
+/** Garante a assinatura dos documentos que ainda não a têm (no máximo `cap` de cada vez, para não bloquear o servidor). */
+function fillMissing(cap = 150) {
+  const rows = store.db.prepare(
+    `SELECT d.id, d.text_hash FROM documents d LEFT JOIN doc_sig s ON s.doc_id = d.id
+     WHERE d.deleted_at = '' AND d.text_len >= 300 AND (s.doc_id IS NULL OR s.text_hash <> d.text_hash) LIMIT ?`).all(cap);
+  const put = store.db.prepare('INSERT INTO doc_sig (doc_id, text_hash, sig) VALUES (?,?,?) ON CONFLICT(doc_id) DO UPDATE SET text_hash = excluded.text_hash, sig = excluded.sig');
+  for (const r of rows) {
+    try { const sig = signature(store.getContent(r.id)); put.run(r.id, r.text_hash, sig ? toHex(sig) : ''); } catch { /* ficará para a próxima */ }
+  }
+}
+
+function nearBySig(sig, { exceptId = 0, sha = '', hash = '', limit = 3 } = {}) {
+  fillMissing();
+  const rows = store.db.prepare(
+    `SELECT s.doc_id AS id, s.sig, d.title, d.ext, d.doc_date, d.sha256, d.text_hash FROM doc_sig s JOIN documents d ON d.id = s.doc_id
+     WHERE d.deleted_at = '' AND s.sig <> ''`).all();
+  const out = [];
+  for (const r of rows) {
+    if (r.id === exceptId || (sha && r.sha256 === sha) || (hash && r.text_hash === hash)) continue; // cópias exatas têm o seu próprio aviso
+    const sim = similarity(sig, fromHex(r.sig));
+    if (sim >= MIN_SIM) out.push({ id: r.id, title: r.title, ext: r.ext, date: r.doc_date, similarity: Math.round(sim * 100) });
+  }
+  return out.sort((a, b) => b.similarity - a.similarity).slice(0, limit);
+}
+
+/** Documentos da biblioteca muito parecidos com um texto acabado de carregar (ainda não guardado). */
+export function nearToText(text, { sha = '' } = {}) {
+  try {
+    const sig = signature(text);
+    return sig ? nearBySig(sig, { sha, hash: textHash(text) }) : [];
+  } catch (e) { console.error('Quase duplicados falhou:', e.message); return []; }
+}
+
+/** Documentos muito parecidos com um documento já guardado. */
+export function nearToDoc(id) {
+  const text = store.getContent(id);
+  const sig = signature(text);
+  return sig ? nearBySig(sig, { exceptId: id, hash: textHash(text) }) : [];
 }

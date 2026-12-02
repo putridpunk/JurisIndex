@@ -114,6 +114,8 @@ CREATE TABLE IF NOT EXISTS documents (
   add('derived_v', 'INTEGER NOT NULL DEFAULT 0');
   add('tribunal', "TEXT NOT NULL DEFAULT ''");
   add('relator', "TEXT NOT NULL DEFAULT ''");
+  add('saved_by', "TEXT NOT NULL DEFAULT ''");
+  add('file_created', "TEXT NOT NULL DEFAULT ''");
 
   db.exec(`
 CREATE INDEX IF NOT EXISTS idx_doc_nature ON documents(nature);
@@ -363,7 +365,7 @@ const publicRow = (r, t) => ({
   size: r.size, textLength: r.text_len, createdAt: r.created_at, updatedAt: r.updated_at,
   favorite: !!r.favorite, lastAccessedAt: r.last_accessed_at || '', deletedAt: r.deleted_at || '',
   paged: !!r.paged, pageCount: r.page_count, ocrStatus: r.ocr_status, ocrProgress: r.ocr_progress,
-  tribunal: r.tribunal || '', relator: r.relator || '',
+  tribunal: r.tribunal || '', relator: r.relator || '', savedBy: r.saved_by || '', fileCreated: r.file_created || '',
   keywords: t.keywords, tags: t.tags, authors: t.authors,
 });
 const rowsToDocs = (rows) => {
@@ -429,13 +431,13 @@ export function createDocument(meta, file, pages) {
     const r = db
       .prepare(
         `INSERT INTO documents (title,title_sort,author,nature,description,doc_date,source,category,
-          file_name,stored_name,ext,mime,size,sha256,text_len,created_at,updated_at,paged,page_count,text_hash,ocr_status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          file_name,stored_name,ext,mime,size,sha256,text_len,created_at,updated_at,paged,page_count,text_hash,ocr_status,saved_by,file_created)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         meta.title, norm(meta.title), meta.author, meta.nature, meta.description, meta.date, meta.source, meta.category,
         file.fileName, file.storedName, file.ext, file.mime, file.size, file.sha256, text.length, ts, ts,
-        file.paged ? 1 : 0, pages.length, textHash(text), file.ocrStatus || '',
+        file.paged ? 1 : 0, pages.length, textHash(text), file.ocrStatus || '', String(file.savedBy || '').slice(0, 200), /^\d{4}-\d{2}-\d{2}$/.test(file.fileCreated || '') ? file.fileCreated : '',
       );
     const id = Number(r.lastInsertRowid);
     setTerms(id, 'keyword', meta.keywords);

@@ -175,8 +175,8 @@ export async function extractText(filePath, ext) {
       pages = data.pages;
       paged = true;
       info.title = data.info.Title;
-      info.author = data.info.Author;
-      info.created = pdfDate(data.info.CreationDate);
+      info.savedBy = data.info.Author; // quem guardou o ficheiro: só é o autor se o nome também estiver no texto
+      info.fileCreated = pdfDate(data.info.CreationDate);
       info.pages = data.numPages;
       if (data.truncated) warnings.push(`Este PDF tem ${data.numPages} páginas; só as primeiras ${MAX_PDF_PAGES} foram indexadas.`);
     } else if (IMAGE_EXTS.includes(ext)) {
@@ -193,8 +193,8 @@ export async function extractText(filePath, ext) {
           if (core) {
             const g = (tag) => new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(core)?.[1]?.trim();
             info.title = g('dc:title');
-            info.author = g('dc:creator');
-            info.created = (g('dcterms:created') || '').slice(0, 10);
+            info.savedBy = g('dc:creator');
+            info.fileCreated = (g('dcterms:created') || '').slice(0, 10);
           }
         } catch {}
       } else if (ext === 'odt') {
@@ -205,8 +205,8 @@ export async function extractText(filePath, ext) {
         const meta = (await zip.file('meta.xml')?.async('string')) || '';
         const g = (tag) => new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(meta)?.[1]?.trim();
         info.title = g('dc:title');
-        info.author = g('dc:creator') || g('meta:initial-creator');
-        info.created = (g('meta:creation-date') || '').slice(0, 10);
+        info.savedBy = g('dc:creator') || g('meta:initial-creator');
+        info.fileCreated = (g('meta:creation-date') || '').slice(0, 10);
       } else if (ext === 'doc') {
         text = (await new WordExtractor().extract(filePath)).getBody();
       } else if (ext === 'rtf') {

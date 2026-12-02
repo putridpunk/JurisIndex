@@ -580,3 +580,33 @@ test('interface: nos excertos e nas cláusulas, j e k movem o cursor e as teclas
   await page.waitForFunction(() => location.hash.startsWith('#/doc/'));
   await page.close();
 });
+
+test('interface: «quase duplicado» abre um balão explicativo ao passar o rato; sem data diz «sem data» e o autor do ficheiro fica nos detalhes', { skip, timeout: 90000 }, async () => {
+  const base1 = Array.from({ length: 160 }, (_, i) => `termo${i}`).join(' ');
+  await ingestTxt('Versão um do estudo', base1);
+  const two = await ingestTxt('Versão dois do estudo', base1 + ' acrescento final da segunda versão do estudo jurídico');
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${two.id}`);
+  const chip = page.locator('.chip.near');
+  await chip.waitFor();
+  assert.match(await chip.innerText(), /Quase duplicado · \d+ %/);
+  assert.equal(await page.locator('.tipbox').isVisible(), false, 'o balão está escondido até haver rato ou foco');
+  await chip.hover();
+  await page.locator('.tipbox').waitFor({ state: 'visible' });
+  const tip = await page.locator('.tipbox').innerText();
+  assert.match(tip, /não é uma cópia exata/i);
+  assert.match(tip, /Versão um do estudo/);
+  assert.match(tip, /O que fazer/);
+  // o teclado também o abre, e o balão é ligado à etiqueta para os leitores de ecrã
+  await page.mouse.move(0, 0);
+  await chip.focus();
+  await page.locator('.tipbox').waitFor({ state: 'visible' });
+  assert.equal(await chip.getAttribute('aria-describedby'), await page.locator('.tipbox').getAttribute('id'));
+  // sem data no texto: «sem data», nunca a data de criação do ficheiro
+  assert.match(await page.locator('#meta').innerText(), /Data de publicação\s*sem data/);
+  assert.equal(await page.locator('details.more').getAttribute('open'), null, 'os detalhes adicionais começam fechados');
+  await page.locator('details.more summary').click();
+  assert.match(await page.locator('details.more').innerText(), /Guardado por/);
+  assert.match(await page.locator('details.more').innerText(), /Ficheiro criado em/);
+  await page.close();
+});

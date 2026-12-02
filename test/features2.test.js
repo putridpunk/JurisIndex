@@ -121,7 +121,9 @@ test('novos formatos: RTF, ODT, EML, HTML e imagem com OCR (página inclinada)',
   zip.file('meta.xml', '<office:document-meta><office:meta><dc:title>Memorando sobre servidões</dc:title><dc:creator>Rita Gomes</dc:creator></office:meta></office:document-meta>');
   const odt = await zip.generateAsync({ type: 'nodebuffer' });
   const r2 = await ingest('memorando.odt', odt, {});
-  assert.equal(r2.upload.suggestions.author, 'Rita Gomes');
+  assert.equal(r2.upload.suggestions.author, ''); // «Rita Gomes» é quem guardou o ficheiro (não está no texto)
+  assert.equal(r2.upload.suggestions.savedBy, 'Rita Gomes');
+  assert.equal(r2.doc.savedBy, 'Rita Gomes'); // fica guardado, para os detalhes adicionais
   assert.ok((await s({ content: 'servidao passagem usucapiao' })).results.some((x) => x.id === r2.doc.id));
 
   const eml = txt('From: =?UTF-8?Q?Jo=C3=A3o_Silva?= <joao@example.com>\r\nTo: ana@example.com\r\nSubject: =?UTF-8?B?Q29uc3VsdGEgc29icmUgcHJlc2NyacOnw6Nv?=\r\nDate: Tue, 05 May 2020 10:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nBoa tarde, a prescri=C3=A7=C3=A3o do cr=C3=A9dito ocorre ao fim de cinco anos.\r\n');

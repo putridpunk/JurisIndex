@@ -153,8 +153,15 @@ export function suggestMetadata(text, info = {}, fileName = '') {
     if (nt.length >= 8 && nf.length > nt.length + 8 && nf.startsWith(nt) && /^\s/.test(nf.slice(nt.length))) title = fromFile; // o título do texto ficou cortado
   }
 
-  let author = (info.author || '').trim();
+  let author = (info.author || '').trim(); // e-mails e páginas web: o remetente ou o autor da página
   if (/^(unknown|desconhecido|admin|user|utilizador|windows user)$/i.test(author)) author = '';
+  // o nome gravado no ficheiro é quem o guardou; só é o autor se o próprio texto o confirmar
+  const savedBy = /^(unknown|desconhecido|admin|user|utilizador|windows user)$/i.test((info.savedBy || '').trim()) ? '' : String(info.savedBy || '').trim().slice(0, 200);
+  if (!author && savedBy) {
+    const toks = norm(savedBy).split(/[^a-z]+/).filter((t) => t.length >= 3 && !PARTICLES.test(t));
+    const nh = norm(headText);
+    if (toks.length && toks.every((t) => nh.includes(t))) author = savedBy;
+  }
   const am = head.map((l) => /^(?:autor(?:es|a|as)?|author(?:s)?|por|by|elaborado por)\s*[:\-–—]\s*(.{3,150})$/i.exec(l)).find(Boolean);
   if (am) {
     author = am[1].trim();
@@ -196,7 +203,9 @@ export function suggestMetadata(text, info = {}, fileName = '') {
     nature: info.email ? 'E-mail' : nature, // um e-mail é sempre «E-mail», mesmo que fale de um contrato
     keywords,
     description: findDescription(lines, text),
-    date: info.email?.date || findDate(headText) || info.created || '',
+    date: info.email?.date || findDate(headText) || info.created || '', // sem data no texto fica vazio: a data de criação do ficheiro não é a data do documento
+    savedBy,
+    fileCreated: /^\d{4}-\d{2}-\d{2}$/.test(info.fileCreated || '') ? info.fileCreated : '',
     source,
     keywordsFromDocument: !!kw,
     identifiers: analyzeLegal(text, { nature, title }).ids.map((i) => i.label),

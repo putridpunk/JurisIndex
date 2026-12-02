@@ -52,7 +52,8 @@ test('análise sugere metadados de PDF, DOCX, TXT', async () => {
   assert.equal(pdf.suggestions.nature, 'Artigo científico');
   assert.ok(pdf.suggestions.keywords.includes('presunção de culpa'));
   assert.equal(docx.suggestions.nature, 'Parecer');
-  assert.equal(docx.suggestions.author, 'Ricardo Matos');
+  assert.equal(docx.suggestions.author, ''); // «Ricardo Matos» só consta do ficheiro: é quem o guardou, não o autor
+  assert.equal(docx.suggestions.savedBy, 'Ricardo Matos');
   assert.equal(docx.suggestions.date, '2022-05-05');
   assert.equal(txt.suggestions.nature, 'Legislação');
   assert.equal(ac.suggestions.nature, 'Jurisprudência');

@@ -19,6 +19,7 @@ import { parseReferenceText } from './refs.js';
 import { lastIntegrity } from './integrity.js';
 import { mountExtra } from './routes-extra.js';
 import { installLogging, log } from './log.js';
+import { nearToText, nearToDoc } from './near.js';
 import fsSync from 'node:fs';
 
 const MAX_MB = Number(process.env.JURIS_MAX_MB || 100);
@@ -133,11 +134,11 @@ const tmpPath = (id) => {
 async function processUpload(f, fileName) {
   try {
     const a = await analyzeFile(f.path, fileName);
-    await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr }));
+    await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr, savedBy: a.suggestions.savedBy, fileCreated: a.suggestions.fileCreated }));
     const item = {
       uploadId: f.filename, fileName, ext: a.ext, size: f.size, warnings: a.warnings,
       textLength: a.text.length, pages: a.info.pages, needsOcr: a.needsOcr,
-      duplicate: store.findByHash(a.sha), suggestions: a.suggestions,
+      duplicate: store.findByHash(a.sha), suggestions: a.suggestions, near: nearToText(a.text, { sha: a.sha }),
     };
     Object.defineProperty(item, '_attachments', { value: a.attachments || [], enumerable: false });
     return item;
@@ -314,6 +315,7 @@ app.put('/api/documents/:id/favorite', (req, res) => {
   if (!store.setFavorite([id], !!req.body.favorite)) throw httpErr(404, 'Documento não encontrado.');
   res.json({ favorite: !!req.body.favorite });
 });
+app.get('/api/documents/:id/near', (req, res) => { const id = idParam(req); if (!store.getRow(id)) throw httpErr(404, 'Documento não encontrado.'); res.json(nearToDoc(id)); });
 app.get('/api/documents/:id/related', (req, res) => res.json(store.related(idParam(req))));
 app.get('/api/documents/:id/links', (req, res) => res.json(store.links(idParam(req))));
 app.get('/api/documents/:id/matches', (req, res) => res.json(store.docMatches(idParam(req), String(req.query.q ?? '').slice(0, 500))));

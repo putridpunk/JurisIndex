@@ -1,4 +1,5 @@
-import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, getSettings } from '../core.js';
+import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, fmtDate, getSettings } from '../core.js';
+import { nearChip } from '../nearchip.js';
 import { metaFields, bindMetaFields } from '../components.js';
 
 const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
@@ -265,12 +266,14 @@ export default async function uploadView() {
     el.innerHTML = `
       <div class="up-head"><h2>${extBadge(u.ext)}${esc(u.fileName)}</h2><span class="status">Por guardar</span></div>
       ${u.duplicate ? `<div class="notice warn">Este ficheiro parece já existir na biblioteca: <a href="#/doc/${u.duplicate.id}" target="_blank" rel="noopener">${esc(u.duplicate.title)}</a>. Pode guardá-lo na mesma ou removê-lo da lista.</div>` : ''}
+      ${u.near?.length ? `<div class="notice warn">${nearChip(u.near, 'upload')} O texto é quase igual ao de um documento já guardado. Passe o rato sobre a etiqueta para ver detalhes.</div>` : ''}
       ${u.warnings.map((w) => `<div class="notice warn">${esc(w)}</div>`).join('')}
       <div class="up-body">
         <form>${metaFields({ ...s, tags: [], category: '' }, f, { suggested: marked })}</form>
         <div><fieldset class="fset"><legend>Ficheiro</legend>
           <div class="fileinfo"><span><b>Nome:</b> ${esc(u.fileName)}</span><span><b>Tamanho:</b> ${fmtSize(u.size)}${u.pages ? ` · ${plural(u.pages, 'página', 'páginas')}` : ''}</span>
           <span><b>Texto lido:</b> ${u.textLength.toLocaleString('pt-PT')} caracteres</span>
+          ${s.savedBy || s.fileCreated ? `<span><b>Guardado por:</b> ${esc(s.savedBy || 'não indicado')}${s.fileCreated ? ` · criado em ${esc(fmtDate(s.fileCreated))}` : ''} <span class="muted">(só informação: não é o autor nem a data)</span></span>` : ''}
           ${s.identifiers?.length ? `<span><b>Identificadores detetados:</b> ${s.identifiers.map(esc).join('; ')}</span>` : ''}</div>
           ${u.needsOcr ? '<label class="check"><input type="checkbox" data-ocr checked> Ler o texto por OCR depois de guardar (torna o documento pesquisável)</label>' : ''}
           ${s.doi && settings.onlineLookup ? '<div class="actions" style="margin-bottom:8px"><button type="button" class="btn" data-doi>Completar com o DOI (' + esc(s.doi) + ')</button></div>' : ''}

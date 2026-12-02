@@ -79,7 +79,7 @@ export async function importPath(filePath, fileName, rel, opts) {
     let id;
     try {
       const size = (await fsp.stat(dest)).size;
-      id = store.createDocument(meta, { fileName, storedName, ext, mime, size, sha256: sha, paged: x.paged, ocrStatus: x.needsOcr ? (wantOcr ? 'pending' : 'needed') : '' }, x.pages);
+      id = store.createDocument(meta, { fileName, storedName, ext, mime, size, sha256: sha, paged: x.paged, savedBy: s.savedBy, fileCreated: s.fileCreated, ocrStatus: x.needsOcr ? (wantOcr ? 'pending' : 'needed') : '' }, x.pages);
     } catch (e) {
       if (!reused) await rmFile(dest);
       throw e;

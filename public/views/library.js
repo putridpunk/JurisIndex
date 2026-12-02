@@ -24,7 +24,7 @@ export default async function library({ params, live }) {
   // células editáveis no próprio sítio (autor, natureza, data): clicar em ✎ ou fazer duplo clique
   const EDIT = { author: 'autor', nature: 'natureza', date: 'data' };
   const cellHtml = (f, d) => {
-    const shown = f === 'nature' ? (d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : '') : f === 'date' ? esc(fmtDate(d.date)) : esc(d.author);
+    const shown = f === 'nature' ? (d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : '') : f === 'date' ? (d.date ? esc(fmtDate(d.date)) : '<span class="muted">sem data</span>') : esc(d.author);
     return `<span class="cell-edit">${shown}<button type="button" class="cellbtn" aria-label="Editar ${EDIT[f]} de ${esc(d.title)}">✎</button></span>`;
   };
   const th = (key, label) => {
