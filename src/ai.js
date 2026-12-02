@@ -62,9 +62,10 @@ export function buildPrompt(doc, text, task, question) {
   const head = `Documento: «${doc.title}»${doc.author ? `, de ${doc.author}` : ''}${doc.nature ? ` (${doc.nature})` : ''}.\n\n${text}\n\n`;
   if (task === 'pergunta') return head + `Pergunta: ${question}\nResponde de forma clara e curta, citando a página quando existir.`;
   if (task === 'simples') {
-    return head + 'Explica este documento a uma pessoa que não é jurista (por exemplo, um cliente), em português de Portugal, em linguagem simples e frases curtas, num texto de 120 a 200 palavras. ' +
-      'Diz por esta ordem: o que estava em causa, o que foi decidido ou concluído e o que isso significa na prática. Explica entre parênteses qualquer termo técnico que tenhas de usar. ' +
-      'Não cites artigos nem jurisprudência que não estejam no documento e não prometas resultados: é uma explicação, não um aconselhamento.';
+    return head + 'Explica este documento a uma pessoa que não é jurista (por exemplo, um cliente), em português de Portugal (europeu: «violação», não «estupro»; «arguido»; «tribunal»), em linguagem simples e frases curtas, num texto de 120 a 200 palavras. ' +
+      'Se for uma decisão, diz o que estava em causa, o que o tribunal decidiu e o que isso significa na prática. Se for um estudo ou um parecer, diz qual é o tema, o que o autor defende e a que conclusão chega. ' +
+      'Usa só o que está no texto: não atribuas opiniões nem decisões a tribunais, autores ou instituições que o texto não refira, não cites artigos nem jurisprudência que lá não estejam e não prometas resultados. ' +
+      'Evita comparações e metáforas; se usares um termo técnico, explica-o entre parênteses numa frase curta. É uma explicação, não um aconselhamento.';
   }
   return head + 'Resume este documento em português de Portugal: primeiro uma frase com o assunto, depois os pontos principais (no máximo 8, em lista) e, no fim, as conclusões ou decisões, se existirem.';
 }

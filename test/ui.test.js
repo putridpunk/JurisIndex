@@ -810,5 +810,8 @@ test('interface: «Onde mais aparece» nos excertos mostra os outros documentos 
   await dlg.locator('a', { hasText: 'Outro estudo' }).click();
   await page.waitForURL(new RegExp(`#/doc/${b.id}`));
   assert.equal(await page.locator('dialog[open]').count(), 0, 'a janela fecha ao abrir o documento');
+  assert.match(decodeURIComponent(page.url()), /q=usucapião/, 'leva as palavras do excerto');
+  await page.locator('.related', { hasText: 'Onde aparece' }).waitFor();
+  assert.match(await page.locator('.related').first().textContent(), /posse/, 'mostra os trechos onde as palavras aparecem');
   await page.close();
 });
