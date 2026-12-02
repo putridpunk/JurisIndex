@@ -134,7 +134,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('#a11yBtn').onclick = openA11yDialog;
-$('#tutBtn').onclick = () => startTutorial(0);
 $('#a11yTop').onclick = openA11yDialog;
 
 // sinal de vida: a aplicação instalada fecha-se sozinha quando a janela é fechada e não há trabalho em curso
