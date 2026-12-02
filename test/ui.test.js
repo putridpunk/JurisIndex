@@ -719,3 +719,48 @@ test('interface: «Sugerir com o assistente» só aparece com o assistente ligad
     await p2.close();
   } finally { await set({ aiEnabled: false, aiModel: '', aiUrl: '' }); }
 });
+
+test('interface: anotar por parágrafos guarda o excerto (ou só a frase selecionada) e liga a nota ao excerto e vice-versa', { skip, timeout: 90000 }, async () => {
+  const texto = 'Primeiro parágrafo sobre a mora do devedor e os seus efeitos.\n\nSegundo parágrafo: o credor pode resolver o contrato se a mora persistir.\n\nTerceiro parágrafo com a conclusão do estudo.';
+  const d = await ingestTxt('Estudo para anotar por parágrafos', texto);
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${d.id}`);
+  await page.locator('#bParas').click();
+  await page.waitForSelector('.para');
+  assert.equal(await page.locator('.para').count(), 3);
+  assert.equal(await page.locator('#bParas').getAttribute('aria-pressed'), 'true');
+  // anotar o primeiro parágrafo inteiro
+  await page.locator('[data-note="0"]').click();
+  await page.waitForSelector('dialog[open] #pn_cat');
+  await page.selectOption('dialog[open] #pn_cat', 'verde');
+  await page.fill('dialog[open] #pn_note', 'Ver art. 804.º CC');
+  await page.click('dialog[open] button.primary');
+  await page.waitForSelector('.para.has-note');
+  assert.equal(await page.locator('#bParas').getAttribute('aria-pressed'), 'true', 'o modo mantém-se depois de guardar');
+  assert.match(await page.locator('#para0').innerText(), /Ver art\. 804\.º CC/);
+  // anotar só uma frase do segundo parágrafo
+  await page.evaluate(() => {
+    const p = document.querySelector('#para1 p'); const t = p.firstChild; const i = t.textContent.indexOf('o credor pode resolver');
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 'o credor pode resolver o contrato'.length);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('[data-note="1"]').click();
+  await page.waitForSelector('dialog[open] #pn_cat');
+  await page.click('dialog[open] button.primary');
+  await page.waitForFunction(() => document.querySelectorAll('.para.has-note').length === 2);
+  const quotes = await page.locator('.annitem blockquote').allTextContents();
+  assert.ok(quotes.some((q) => q.includes('o credor pode resolver o contrato') && !q.includes('Segundo parágrafo')), 'só a frase selecionada');
+  assert.ok(quotes.some((q) => q.includes('Primeiro parágrafo')));
+  // ligação da nota ao excerto e do excerto ao parágrafo
+  await page.locator('[data-goann]').first().click();
+  await page.waitForFunction(() => document.querySelector('.annitem.flash'));
+  await page.locator('[data-gopara]').nth(1).click();
+  await page.waitForFunction(() => document.querySelector('.para.flash'));
+  assert.deepEqual(await axeBad(page), []);
+  // voltar ao documento original
+  await page.locator('#bParas').click();
+  await page.waitForSelector('#viewerFrame');
+  assert.equal(await page.locator('.para').count(), 0);
+  await page.close();
+});

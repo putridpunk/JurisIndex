@@ -6,6 +6,7 @@ import { mountPdfViewer } from '../pdfviewer.js';
 import { officialLinks } from '../official.js';
 import { CATS, catOf, catOptions, catChip } from '../categories.js';
 import { nearChip } from '../nearchip.js';
+import { mountParagraphs } from '../paragraphs.js';
 
 export default async function docView({ params, args, live }) {
   const id = args[0];
@@ -19,7 +20,24 @@ export default async function docView({ params, args, live }) {
   const pdfSrc = (page) => `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}#${page ? `page=${page}&` : ''}toolbar=1&navpanes=0&view=FitH`;
   const srcFor = (page) => (d.ext === 'pdf' ? pdfSrc(page) : `/api/documents/${id}/preview?t=${Date.parse(d.updatedAt) || 0}&${a11yQuery()}`);
   let viewerCtl = null; // visualizador próprio de PDF (se não carregar, usa o do browser)
+  // «Anotar por parágrafos» (documentos que não são PDF): o modo fica guardado enquanto a página se redesenha
+  const canParas = d.ext !== 'pdf' && d.textLength > 0;
+  const paraKey = `jx.para.${id}`;
+  let paraMode = canParas && sessionStorage.getItem(paraKey) === '1';
+  const paraFlag = (on) => {
+    paraMode = on; sessionStorage.setItem(paraKey, on ? '1' : '0');
+    const b = $('#bParas');
+    if (b) { b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Ver o documento original' : 'Anotar por parágrafos'; }
+  };
+  const setParaMode = async (on, focus = 0) => {
+    paraFlag(on);
+    const host = $('#viewerHost');
+    host.classList.toggle('paramode', on);
+    if (on) await mountParagraphs(host, { id, ann, focus, onSaved: () => refresh() });
+    else host.innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`;
+  };
   const showPage = (page) => {
+    if (paraMode) { paraFlag(false); $('#viewerHost').classList.remove('paramode'); }
     if (viewerCtl) viewerCtl.goto(page);
     else $('.viewer').innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(page)}"></iframe>`;
     $('.viewer').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -49,6 +67,7 @@ export default async function docView({ params, args, live }) {
         <button class="btn" id="bEdit">Editar ficha</button>
         <button class="btn" id="bFav" aria-pressed="${d.favorite}">${d.favorite ? '★ Remover dos favoritos' : '☆ Adicionar aos favoritos'}</button>
         <button class="btn" id="bCite">Citar</button>
+        ${canParas ? `<button class="btn" id="bParas" aria-pressed="${paraMode}" title="Mostra o texto parágrafo a parágrafo, para guardar excertos com comentário">${paraMode ? 'Ver o documento original' : 'Anotar por parágrafos'}</button>` : ''}
         ${ttsAvailable() ? '<button class="btn" id="bListen">Ouvir a ficha</button>' : ''}
       </div>
       <div id="ocrBox"></div>
@@ -84,6 +103,7 @@ export default async function docView({ params, args, live }) {
       </div>`;
     $('#bEdit').onclick = edit;
     $('#bCite').onclick = () => citeDialog(d);
+    if ($('#bParas')) $('#bParas').onclick = () => setParaMode(!paraMode);
     $('#bShare').onclick = () => download('/api/share/export?' + qs({ ids: id, name: d.title }));
     if ($('#bAnnPdf')) $('#bAnnPdf').onclick = () => download(`/api/documents/${id}/annotated.pdf`);
     const setFocus = (on) => {
@@ -212,7 +232,7 @@ export default async function docView({ params, args, live }) {
     <a class="crumb" href="#/library">← Voltar à biblioteca</a>
     <div class="page-head"><h1 id="docTitle"></h1>${nearChip(near, 'doc')}<button class="btn focus-exit" id="focusExit" type="button">Sair da leitura focada (Esc)</button></div>
     <div class="docgrid">
-      <div class="viewer" id="viewerHost">${d.ext === 'pdf' ? '<div class="loading"><span class="spin"></span>A abrir o documento…</div>' : `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`}</div>
+      <div class="viewer" id="viewerHost">${d.ext === 'pdf' ? '<div class="loading"><span class="spin"></span>A abrir o documento…</div>' : paraMode ? '' : `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`}</div>
       <aside class="card" id="meta" aria-label="Ficha do documento"></aside>
     </div>
 
@@ -236,7 +256,7 @@ export default async function docView({ params, args, live }) {
           ${a.kind === 'excerpt' ? `${catChip(a.color)}<blockquote>“${esc(a.quote)}”</blockquote>` : '<span class="tag-ocr">Nota</span>'}
           ${a.note ? `<p>${a.kind === 'excerpt' ? '<b>Comentário:</b> ' : ''}${esc(a.note)}</p>` : ''}
           <div class="actions">${a.page ? `<span class="muted">Página ${a.page}</span>${d.paged ? `<button class="btn sm" data-gopage="${a.page}">Ir para a página</button>` : ''}` : ''}
-            ${a.kind === 'excerpt' ? `<label class="sr" for="cat${a.id}">Categoria do excerto</label><select class="catsel" id="cat${a.id}" data-setcat="${a.id}">${catOptions(a.color)}</select><button class="btn sm" data-copyann="${a.id}">Copiar com citação</button><button class="btn sm" data-clause="${a.id}">Guardar como cláusula</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
+            ${a.kind === 'excerpt' ? `<label class="sr" for="cat${a.id}">Categoria do excerto</label><select class="catsel" id="cat${a.id}" data-setcat="${a.id}">${catOptions(a.color)}</select><button class="btn sm" data-copyann="${a.id}">Copiar com citação</button>${canParas ? `<button class="btn sm" data-gopara="${a.id}">Ver no texto</button>` : ''}<button class="btn sm" data-clause="${a.id}">Guardar como cláusula</button>` : ''}<button class="btn sm danger" data-delann="${a.id}">Apagar</button></div></div>`).join('')}</div>` : ''}</div></section>
 
     ${arts.length ? `<section class="related"><div class="section-title"><h2>Artigos citados neste documento</h2><a href="#/artigos">Ver todos</a></div>
       <div class="card"><div class="chips">${arts.map((a) => `<a class="chip" href="#/library?artigo=${encodeURIComponent(a.codeKey + '~' + a.art)}" title="Documentos que citam este artigo">${esc(a.codeLabel)}, art. ${esc(a.art.toUpperCase())}.º${a.n > 1 ? ' (×' + a.n + ')' : ''}</a>`).join('')}</div>
@@ -304,6 +324,8 @@ export default async function docView({ params, args, live }) {
   };
   $('#annForm').onsubmit = (e) => { e.preventDefault(); addAnn('excerpt'); };
   $('#annNoteBtn').onclick = () => addAnn('note');
+  $$('[data-gopara]').forEach((b) => (b.onclick = () => setParaMode(true, +b.dataset.gopara)));
+  if (paraMode) setParaMode(true);
   $$('[data-gopage]').forEach((b) => (b.onclick = () => showPage(+b.dataset.gopage)));
   // categorias dos excertos: filtrar a lista e mudar a categoria (muda também a cor do realce no PDF)
   if ($('#annCat')) $('#annCat').onchange = (e) => $$('.annitem[data-cat]').forEach((it) => { it.hidden = !!e.target.value && it.dataset.cat !== e.target.value; });

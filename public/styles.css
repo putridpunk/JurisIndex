@@ -656,6 +656,15 @@ table.cal li { margin: 2px 0; }
 .audlist li { margin: 6px 0; }
 .audlist li.late { color: var(--danger); font-weight: 600; }
 .badge-late { font-weight: 700; font-size: .85rem; }
+.viewer.paramode { overflow: auto; background: var(--card); padding: 14px 18px; }
+.paras { list-style: none; margin: 0; padding: 0; }
+.para { padding: 8px 10px 8px 12px; margin: 4px 0; border-left: 4px solid transparent; border-radius: var(--r); }
+.para p { margin: 0 0 6px; line-height: 1.6; }
+.para:hover, .para:focus-within { background: var(--surface-hover); }
+.para.has-note { border-left-color: var(--gold); background: var(--gold-soft); }
+.para-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.para-note { font-size: .9rem; }
+.para.flash, .annitem.flash { outline: 3px solid var(--link); outline-offset: 2px; }
 .audtl { list-style: none; padding-left: 0; border-left: 3px solid var(--line); margin-left: 6px; }
 .audtl li { padding-left: 14px; }
 .audtl li.audtoday { margin: 10px 0; padding: 2px 0 2px 11px; border-left: 3px solid var(--link); margin-left: -3px; font-weight: 700; color: var(--link); }

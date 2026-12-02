@@ -38,6 +38,13 @@ export function mountExtra(app, c) {
     needDoc(id);
     res.status(201).json({ id: tryMsg(() => store.addAnnotation(id, req.body)) });
   });
+  /** O texto guardado de um documento, parágrafo a parágrafo (para anotar passagens em Word e outros ficheiros sem páginas). */
+  app.get('/api/documents/:id/paragraphs', (req, res) => {
+    const id = idParam(req);
+    needDoc(id);
+    const paragraphs = store.getContent(id).split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    res.json({ paragraphs: paragraphs.slice(0, 5000), more: Math.max(0, paragraphs.length - 5000) });
+  });
   app.put('/api/annotations/:id', (req, res) => {
     if (!store.updateAnnotation(idParam(req), req.body)) throw httpErr(404, 'Anotação não encontrada.');
     res.json({ updated: 1 });

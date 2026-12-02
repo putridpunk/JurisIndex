@@ -14,6 +14,7 @@ export default async function collections({ params, live }) {
         <a class="btn sm" href="#/cronologia?collection=${c.id}">Cronologia</a>
         <a class="btn sm" href="#/mapa?collection=${c.id}">Mapa</a>
         <a class="btn sm" href="#/audiencia?collection=${c.id}" aria-label="Preparar audiência de ${esc(c.name)}">Preparar audiência</a>
+        <a class="btn sm" href="#/bibliografia?collection=${c.id}&heading=${encodeURIComponent('Bibliografia: ' + c.name)}" aria-label="Bibliografia de ${esc(c.name)}">Bibliografia</a>
         <button class="btn sm" data-ask="${c.id}" aria-label="Perguntar a ${esc(c.name)}">Perguntar</button>
         <button class="btn sm" data-sum="${c.id}" aria-label="Resumo de ${esc(c.name)}">Resumo (PDF ou Word)</button>
         <button class="btn sm" data-edit="${c.id}" aria-label="Editar ${esc(c.name)}">Editar</button>

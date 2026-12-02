@@ -38,7 +38,7 @@ export default async function audiencia({ params, live }) {
 
   view.innerHTML = `<div class="aud" id="aud">
     <div class="page-head noprint"><div><h1>Audiência: ${esc(p.collection.name)}</h1>${p.collection.description ? `<p>${esc(p.collection.description)}</p>` : ''}</div>
-      <div class="actions"><button class="btn" id="audFull" aria-pressed="false">Ecrã inteiro</button><button class="btn" id="audAsk">Perguntar</button><button class="btn" id="audPdf">Descarregar PDF</button><button class="btn" id="audDocx">Descarregar Word</button><button class="btn primary" id="audPrint">Imprimir</button><a class="btn" href="#/audiencia">Outra coleção</a></div></div>
+      <div class="actions"><button class="btn" id="audFull" aria-pressed="false">Ecrã inteiro</button><button class="btn" id="audAsk">Perguntar</button><button class="btn" id="audPdf">Descarregar PDF</button><button class="btn" id="audDocx">Descarregar Word</button><button class="btn primary" id="audPrint">Imprimir</button><a class="btn" href="#/bibliografia?collection=${encodeURIComponent(params.collection)}&heading=${encodeURIComponent('Bibliografia: ' + p.collection.name)}">Bibliografia</a><a class="btn" href="#/audiencia">Outra coleção</a></div></div>
     <div class="audbar noprint"><fieldset class="opts"><legend>Passagens a mostrar</legend>${Object.entries(CATS).map(([c, l]) => `<label class="check"><input type="checkbox" data-cat="${c}" ${cats.has(c) ? 'checked' : ''}> ${l}</label>`).join('')}
       <label class="check"><input type="checkbox" id="audNotes" ${withNotes ? 'checked' : ''}> Incluir as minhas notas privadas</label></fieldset></div>
     <h1 class="printonly">Audiência: ${esc(p.collection.name)}</h1>

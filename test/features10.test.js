@@ -162,7 +162,7 @@ test('sugestão com o assistente: só fica o que o texto confirma e diz o que ig
   const r = (await send('POST', `/api/uploads/${u.uploadId}/ai-suggest`, {})).body;
   assert.equal(r.suggestions.title, 'Servidões prediais e usucapião');
   assert.equal(r.suggestions.author, 'Rita Gomes', 'o autor inventado é descartado');
-  assert.equal(r.suggestions.date, '2021-05-03');
+  assert.equal(r.suggestions.date, '2021', 'o mês e o dia que o texto não traz são cortados');
   assert.equal(r.suggestions.nature, 'Artigo científico');
   assert.deepEqual(r.dropped, ['autor']);
   chatReply = { title: 'Um título que não existe no texto', author: '', nature: 'Poema', date: '1999', keywords: [], description: '' };
@@ -186,6 +186,8 @@ test('cleanAiMeta: valida contra o texto', () => {
   assert.deepEqual(ok.dropped, []);
   assert.deepEqual(cleanAiMeta({ author: 'Pedro' }, text, NATURES).dropped, ['autor'], 'um só nome não chega');
   assert.equal(cleanAiMeta({ date: '2019-13-40' }, text, NATURES).suggestions.date, '');
+  assert.equal(cleanAiMeta({ date: '2019-03-25' }, text, NATURES).suggestions.date, '2019-03', 'o dia não consta do texto');
+  assert.equal(cleanAiMeta({ date: '2019-07' }, text, NATURES).suggestions.date, '2019', 'o mês não consta do texto');
 });
 
 test('limiar de relevância: é medido com o modelo e guardado', async () => {
@@ -242,4 +244,12 @@ test('reler os dados: percurso completo com um ficheiro antigo', async () => {
   const db = (await j('/api/documents/' + b.id)).body;
   assert.equal(db.author, 'Rita Gomes'); assert.equal(db.date, '2019-06-01'); assert.equal(db.savedBy, 'Rita Gomes');
   assert.equal((await send('POST', '/api/maintenance/rescan/apply', { items: [] })).status, 400);
+});
+
+test('parágrafos: o texto de um documento vem parágrafo a parágrafo', async () => {
+  const d = await ingest('paras.txt', 'Primeiro parágrafo do texto.\n\nSegundo   parágrafo,\ncom quebra.\n\n\nTerceiro.', { title: 'Parágrafos' });
+  const r = (await j(`/api/documents/${d.id}/paragraphs`)).body;
+  assert.deepEqual(r.paragraphs, ['Primeiro parágrafo do texto.', 'Segundo parágrafo,', 'com quebra.', 'Terceiro.']);
+  assert.equal(r.more, 0);
+  assert.equal((await j('/api/documents/99999/paragraphs')).status, 404);
 });

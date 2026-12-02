@@ -89,7 +89,8 @@ export async function askSources({ url, model, question, sources, fetchImpl = fe
 const HEAD_CHARS = 6000;
 const strip = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const words = (s) => strip(s).split(/[^a-z0-9]+/).filter(Boolean);
-const PARTICLE = /^(de|da|do|das|dos|e|di|du|van|von|del|la|le)$/;
+const MONTHS = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const PARTICLE =/^(de|da|do|das|dos|e|di|du|van|von|del|la|le)$/;
 
 /**
  * Valida o que o modelo propôs contra o próprio texto: um título, um autor ou uma data que não aparecem no início do documento
@@ -115,7 +116,14 @@ export function cleanAiMeta(raw, text, natures = []) {
   if (hit) out.nature = hit; else if (nat) dropped.push('natureza');
   const date = s(raw?.date, 10);
   if (date) {
-    if (/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) && joined.includes(' ' + date.slice(0, 4) + ' ')) out.date = date; else dropped.push('data');
+    if (/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) && joined.includes(' ' + date.slice(0, 4) + ' ')) {
+      // o mês e o dia só ficam se o texto os trouxer (por extenso ou em números); senão, só o ano
+      const [y, m, d] = date.split('-');
+      const plain = strip(String(text ?? '').slice(0, HEAD_CHARS));
+      const month = m && (plain.includes(MONTHS[+m - 1]) || new RegExp(`\\b0?${+m}\\s*[/.-]\\s*${y}\\b`).test(plain));
+      const day = month && d && (new RegExp(`\\b0?${+d}\\s*(de\\s+)?(${MONTHS[+m - 1]}|[/.-]\\s*0?${+m}\\b)`).test(plain));
+      out.date = day ? date : month ? `${y}-${m}` : y;
+    } else dropped.push('data');
   }
   out.keywords = (Array.isArray(raw?.keywords) ? raw.keywords : String(raw?.keywords ?? '').split(/[,;]+/)).map((k) => s(k, 60)).filter((k) => k.length >= 3).slice(0, 8);
   out.description = s(raw?.description, 600);
