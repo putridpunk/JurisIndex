@@ -91,3 +91,23 @@ test('metadados: título em várias linhas, DOI e naturezas de peças e contrato
   assert.equal(suggestMetadata('Exmo. Senhor Juiz de Direito\nPetição inicial\nAutor: A', {}, 'a.txt').nature, 'Peça processual');
   assert.equal(suggestMetadata('CONTRATO DE ARRENDAMENTO\nPrimeiro Outorgante: A', {}, 'a.txt').nature, 'Contrato / minuta');
 });
+
+test('sugestão de metadados: documentos reais de doutrina (autor, título e data)', () => {
+  // o autor logo a seguir ao título e a assinatura académica
+  const a = suggestMetadata('A medida da pena\nManuel Cavaleiro de Ferreira\nProfessor da Universidade de Lisboa\nSumário: I- Teoria e praxe no Direito Penal. II - A individualização judicial da pena.\nI - A medida da pena é um problema prático.', {}, 'A medida da pena.doc');
+  assert.equal(a.title, 'A medida da pena');
+  assert.equal(a.author, 'Manuel Cavaleiro de Ferreira');
+  assert.equal(a.nature, 'Texto doutrinário'); // «Sumário:» sozinho não faz de um artigo um acórdão
+  // separata: nomes em maiúsculas antes do título; o título cortado completa-se com o nome do ficheiro
+  const b = suggestMetadata('MANUEL SIMAS SANTOS PEDRO FREITAS\nO ESTADO DA DOUTRINA DAS\nCONSEQUÊNCIAS\nSEPARATA DO LIVRO\nREI\nLIVROS\n2018\nNOTA DE ABERTURA', {}, '[1] O estado da Doutrina das Consequências Juridicas em Portugal.docx');
+  assert.equal(b.title, 'O estado da Doutrina das Consequências Juridicas em Portugal');
+  assert.equal(b.author, 'Manuel Simas Santos Pedro Freitas');
+  assert.equal(b.date, '2018');
+  // texto sem título legível (OCR): usa o nome do ficheiro, sem «2» colado nem «[1]»
+  const c = suggestMetadata("14 •  11  n 'y a  p as de p e i n e  jus te\ndeleuzienne :  « Le sens n'est jamais príncipe ou origine,   il\nest produit 7•  »  En situation singuliere, un par un.\nLégiférer. C'est la pratique de la peine qui est celle-là même qui la porte à l'existence juridique, en ce que la léga­ lité de la peine est l'un des traits distinctifs de sa moder­", {}, '2Não há uma pena justa Casadamont e P. Poncela.docx');
+  assert.equal(c.title, 'Não há uma pena justa Casadamont e P. Poncela');
+  // anos citados («de 1963», «em 1966») não são a data do documento
+  const d = suggestMetadata('Estudo sobre a pena\nTexto do Projecto de EDUARDO CORREIA de 1963 e a revisão em 1966, levada a cabo pelo Governo.', {}, 'estudo.docx');
+  assert.equal(d.date, '');
+  assert.equal(suggestMetadata('Estudo\nRevista de Direito Civil, 2023\nTexto.', {}, 'x.docx').date, '2023');
+});

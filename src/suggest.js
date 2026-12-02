@@ -29,13 +29,27 @@ function findDate(text) {
   if (m && MONTHS[norm(m[2])]) return iso(m[3], MONTHS[norm(m[2])], m[1]);
   m = /\b([a-zçãé]+)\s+(?:de\s+)?((?:19|20)\d{2})\b/i.exec(text);
   if (m && MONTHS[norm(m[1])]) return iso(m[2], MONTHS[norm(m[1])]);
-  m = /\b((?:19|20)\d{2})\b/.exec(text);
+  // um ano solto só conta se estiver sozinho na linha, depois de ©/edição ou entre vírgula/parêntese («Revista X, 2023»); «de 1963» e «em 1966» são anos citados
+  m = /^\s*((?:19|20)\d{2})\s*$/m.exec(text) || /(?:©|\bcopyright\b|\bedi[cç][aã]o\b|\bpublicad[oa] em\b)\s*(?:de\s+)?((?:19|20)\d{2})\b/i.exec(text) || /[,(]\s*((?:19|20)\d{2})\s*[,.)\n]/.exec(text);
   return m ? m[1] : '';
 }
 
+const PARTICLES = /^(de|da|do|das|dos|e|di|van|von|y)$/i;
+/** «Manuel Cavaleiro de Ferreira»: 2 a 6 palavras, cada uma com maiúscula inicial (ou partícula), sem pontuação nem números. */
+export function looksLikeName(l) {
+  const w = l.trim().split(/\s+/);
+  if (w.length < 2 || w.length > 6 || /[\d:;,.()«»?!•]/.test(l)) return false;
+  const caps = w.filter((x) => !PARTICLES.test(x));
+  return caps.length >= 2 && caps.every((x) => /^[A-ZÀ-Ý][a-zà-ÿ'-]+$/.test(x) || /^[A-ZÀ-Ý]{2,}$/.test(x)) && !PARTICLES.test(w[0]);
+}
+/** Linha de nomes escrita em maiúsculas («MANUEL SIMAS SANTOS PEDRO FREITAS»): não é um título. */
+const shoutedNames = (l) => { const w = l.trim().split(/\s+/); return w.length >= 2 && w.length <= 6 && l === l.toUpperCase() && !w.some((x) => PARTICLES.test(x)) && looksLikeName(l); };
+/** Uma linha que parece frase ou resto de página (começa em minúscula, tem «•», número final, duas frases…) não serve de título. */
+const notTitle = (l) => /^[a-zà-ÿ0-9]/.test(l) || /^[^\p{L}\p{N}]/u.test(l) || /[­-]$/.test(l) || /[•·]|\s\d{1,4}$/.test(l) || (l.length > 100 && /[.!?]\s+[A-ZÀ-Ý]/.test(l)) || l.split(/\s+/).length > 20 || (l.split(/\s+/).filter((x) => x.length === 1).length / l.split(/\s+/).length) > 0.3 || shoutedNames(l);
+
 function detectNature(head, title) {
   const t = norm(head + ' ' + title);
-  if (/\bacordao\b|supremo tribunal|tribunal da relacao|tribunal constitucional|\brelator\b|\bsumario:/.test(t)) return 'Jurisprudência';
+  if (/\bacordao\b|supremo tribunal|tribunal da relacao|tribunal constitucional|\brelator\b|\bsumario:[\s\S]{0,400}\b(processo|tribunal|recurso)\b/.test(t)) return 'Jurisprudência';
   if (/decreto[- ]lei|decreto legislativo|\blei n\.?\s*[o°º]?|\bportaria\b|diario da republica|\bregulamento\b|\bdiretiva\b|\bdirective\b/.test(t)) return 'Legislação';
   const top = t.slice(0, 1500);
   if (/peticao inicial|contestacao|alegacoes|recurso de apelacao|excelentissimo senhor (doutor )?juiz|exmo\.? sr\.? (dr\.? )?juiz|requerimento de|\breclamacao\b/.test(top)) return 'Peça processual';
@@ -50,6 +64,7 @@ function detectNature(head, title) {
   if (/\bisbn\b/.test(top)) return /^\s*capitulo\b/.test(t) ? 'Capítulo de livro' : 'Livro';
   if (/^\s*capitulo\s+(\d+|[ivxlc]+)\b/.test(t)) return 'Capítulo de livro';
   if (/\bresumo\b|\babstract\b|palavras[- ]chave|\bkeywords?\b/.test(t)) return 'Artigo científico';
+  if (/\b(professor|professora|investigador|investigadora)\b[^\n]{0,60}\b(universidade|faculdade|instituto)\b/.test(t.slice(0, 500))) return 'Texto doutrinário'; // assinatura de um autor académico
   return '';
 }
 
@@ -118,7 +133,7 @@ export function suggestMetadata(text, info = {}, fileName = '') {
 
   let title = (info.title || '').replace(/^microsoft word\s*-\s*/i, '').trim();
   if (badTitle(title)) {
-    const ti = head.findIndex((l) => l.length >= 6 && l.length <= 220 && !/^\d+$/.test(l) && !/^(p[aá]gina|page)\b/i.test(l) && !GENERIC.test(l) && (l.match(/\p{L}/gu) || []).length > l.length / 2);
+    const ti = head.slice(0, 10).findIndex((l) => l.length >= 6 && l.length <= 220 && !/^\d+$/.test(l) && !/^(p[aá]gina|page)\b/i.test(l) && !GENERIC.test(l) && !notTitle(l) && (l.match(/\p{L}/gu) || []).length > l.length / 2);
     title = ti >= 0 ? head[ti] : '';
     // títulos longos partidos em várias linhas: junta enquanto a linha anterior ficar "aberta"
     for (let k = 1; ti >= 0 && k < 3; k++) {
@@ -130,7 +145,13 @@ export function suggestMetadata(text, info = {}, fileName = '') {
     }
     title = title.replace(/\.$/, '');
   }
-  if (badTitle(title)) title = fileName.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+  // o nome do ficheiro, sem «[1]», «(2)» nem espaços a mais
+  const fromFile = fileName.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').replace(/^\s*(?:[\[(]\d{1,2}[\])]|\d{1,2}(?=\p{Lu}))\s*/u, '').replace(/\s+/g, ' ').trim();
+  if (badTitle(title)) title = fromFile;
+  else {
+    const nt = norm(title).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim(), nf = norm(fromFile).replace(/\s+/g, ' ');
+    if (nt.length >= 8 && nf.length > nt.length + 8 && nf.startsWith(nt) && /^\s/.test(nf.slice(nt.length))) title = fromFile; // o título do texto ficou cortado
+  }
 
   let author = (info.author || '').trim();
   if (/^(unknown|desconhecido|admin|user|utilizador|windows user)$/i.test(author)) author = '';
@@ -143,6 +164,16 @@ export function suggestMetadata(text, info = {}, fileName = '') {
       if (nx && /^[A-ZÀ-Ý][\p{L}.'-]+(\s+[\p{L}.'-]+){1,4}$/u.test(nx) && !/^(resumo|abstract|palavras|keywords|introdu)/i.test(nx)) author += '; ' + nx;
       else break;
     }
+  }
+
+  // sem «Autor:», o nome costuma vir logo a seguir ao título (ou, nas separatas, em maiúsculas antes dele)
+  if (!am) {
+    const key = norm(title).replace(/[^a-z0-9]/g, '').slice(0, 14);
+    const ti = key.length >= 6 ? head.findIndex((l) => norm(l).replace(/[^a-z0-9]/g, '').startsWith(key)) : -1;
+    const near = ti >= 0 ? head.slice(ti + 1, ti + 3) : [];
+    const before = ti > 0 ? head.slice(0, Math.min(ti, 3)).find((l) => shoutedNames(l)) : ''; // nomes em maiúsculas antes do título
+    const name = before || near.find((l) => looksLikeName(l) && !GENERIC.test(l));
+    if (name) author = name === name.toUpperCase() ? name.toLowerCase().replace(/(^|\s)(\p{L})/gu, (s, a, b) => a + b.toUpperCase()) : name;
   }
 
   const nature = detectNature(headText, title);
