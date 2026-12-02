@@ -57,7 +57,7 @@ export default async function excerpts({ params, live }) {
     try { r = await api(`/annotations/${b.dataset.similar}/similar`); } catch (e) { toast(e.message, true); return; }
     // ao abrir, o documento assinala onde aparecem as palavras mais características do excerto (e abre na página certa)
     const chave = [...new Set(String(byId(b.dataset.similar).quote).toLowerCase().match(/\p{L}{5,}/gu) || [])].slice(0, 5).join(' ');
-    const link = (x) => `<a href="#/doc/${x.docId}?${new URLSearchParams({ ...(x.page ? { page: x.page } : {}), ...(chave ? { q: chave } : {}) })}" data-close>${esc(x.title)}</a>${x.page ? ` <span class="muted">· p. ${x.page}</span>` : ''}`;
+    const link = (x) => `<a href="#/doc/${x.docId}?${new URLSearchParams({ ...(x.page ? { page: x.page } : {}), ...(chave ? { q: chave } : {}), ...(x.phrase ? { frase: x.phrase } : {}) })}" data-close>${esc(x.title)}</a>${x.page ? ` <span class="muted">· p. ${x.page}</span>` : ''}`;
     const byWords = r.words.length ? `<ul class="plain">${r.words.map((x) => `<li>${link(x)}<br><span class="snip">${x.snippet}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhum outro documento usa estas palavras.</p>';
     const bySense = r.sense === null ? '<p class="muted">A pesquisa por significado está desligada. Pode ativá-la em Manutenção.</p>'
       : r.senseError ? `<p class="muted">${esc(r.senseError)}</p>`

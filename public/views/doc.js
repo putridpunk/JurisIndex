@@ -23,17 +23,17 @@ export default async function docView({ params, args, live }) {
   // «Anotar por parágrafos» (documentos que não são PDF): o modo fica guardado enquanto a página se redesenha
   const canParas = d.ext !== 'pdf' && d.textLength > 0;
   const paraKey = `jx.para.${id}`;
-  let paraMode = canParas && sessionStorage.getItem(paraKey) === '1';
+  let paraMode = canParas && (sessionStorage.getItem(paraKey) === '1' || !!params.frase); // com «frase» (vinda de «Onde mais aparece») abre já no texto, com a frase assinalada
   const paraFlag = (on) => {
     paraMode = on; sessionStorage.setItem(paraKey, on ? '1' : '0');
     const b = $('#bParas');
     if (b) { b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Ver o documento original' : 'Anotar por parágrafos'; }
   };
-  const setParaMode = async (on, focus = 0) => {
+  const setParaMode = async (on, focus = 0, phrase = '') => {
     paraFlag(on);
     const host = $('#viewerHost');
     host.classList.toggle('paramode', on);
-    if (on) await mountParagraphs(host, { id, ann, focus, onSaved: () => refresh() });
+    if (on) await mountParagraphs(host, { id, ann, focus, phrase, onSaved: () => refresh() });
     else host.innerHTML = `<iframe id="viewerFrame" title="Visualização do documento" src="${srcFor(+params.page || 0)}"></iframe>`;
   };
   const showPage = (page) => {
@@ -327,7 +327,7 @@ export default async function docView({ params, args, live }) {
   $('#annNoteBtn').onclick = () => addAnn('note');
   if ($('#annDocx')) $('#annDocx').onclick = () => { download(`/api/documents/${id}/notes.docx?style=${currentStyle()}`); toast('O ficheiro Word vai ser descarregado, com a citação do documento e as notas pela ordem do texto.'); };
   $$('[data-gopara]').forEach((b) => (b.onclick = () => setParaMode(true, +b.dataset.gopara)));
-  if (paraMode) setParaMode(true);
+  if (paraMode) setParaMode(true, 0, params.frase || '');
   $$('[data-gopage]').forEach((b) => (b.onclick = () => showPage(+b.dataset.gopage)));
   // categorias dos excertos: filtrar a lista e mudar a categoria (muda também a cor do realce no PDF)
   if ($('#annCat')) $('#annCat').onchange = (e) => $$('.annitem[data-cat]').forEach((it) => { it.hidden = !!e.target.value && it.dataset.cat !== e.target.value; });
@@ -359,7 +359,7 @@ export default async function docView({ params, args, live }) {
   // visualizador de PDF próprio (se falhar, usa o do browser)
   if (d.ext === 'pdf') {
     mountPdfViewer($('#viewerHost'), {
-      url: `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}`, page: +params.page || +sessionStorage.getItem(`jx.pdf.${id}`) || 1, query: params.q || '',
+      url: `${fileUrl}?t=${Date.parse(d.updatedAt) || 0}`, page: +params.page || +sessionStorage.getItem(`jx.pdf.${id}`) || 1, query: params.q || '', phrase: params.frase || '',
       annotations: ann, drawings: drw, onHighlight: saveHighlight,
       onStroke: async (s) => { try { return await api(`/documents/${id}/drawings`, jsonOpts('POST', s)); } catch (e) { toast(e.message, true); throw e; } },
       onDeleteStroke: async (sid) => { try { await api(`/drawings/${sid}`, { method: 'DELETE' }); } catch (e) { toast(e.message, true); throw e; } }, onPage: (n) => sessionStorage.setItem(`jx.pdf.${id}`, n),
@@ -406,13 +406,23 @@ export default async function docView({ params, args, live }) {
     if (!v) return;
     try { await api('/clauses', jsonOpts('POST', { ...v, sourceDocId: +id })); toast('Cláusula guardada.'); } catch (e) { toast(e.message, true); }
   }));
+  /** Para cada frase da resposta, a passagem do documento mais parecida (ou o aviso de que não há), para conferir depressa. */
+  const supportHtml = (list) => {
+    if (!list?.length) return '';
+    const bad = list.filter((x) => !x.supported).length;
+    return `<details style="margin-top:10px" ${bad ? 'open' : ''}><summary>Confirmar no documento${bad ? ` — ${plural(bad, 'frase sem passagem correspondente', 'frases sem passagem correspondente')}` : ''}</summary>
+      <ol class="plain">${list.map((x) => `<li><b>${esc(x.sentence)}</b><br>${x.supported
+        ? `<span class="snip">${x.page ? `<a href="#/doc/${id}?${qs({ page: x.page })}">p. ${x.page}</a> · ` : ''}«${esc(x.passage)}»</span>`
+        : '<span class="notice warn" style="display:block;margin:4px 0;padding:4px 10px">Sem passagem correspondente no documento: confirme ou apague esta frase.</span>'}</li>`).join('')}</ol>
+      <p class="hint">Comparação automática por palavras: uma passagem parecida não prova que a frase esteja certa. Leia sempre a passagem.</p></details>`;
+  };
   const aiRun = async (body, btn, aviso = '') => {
     const out = $('#aiOut');
     btn.disabled = true;
     out.innerHTML = '<span class="spin"></span>O assistente está a ler o documento… pode demorar um minuto.';
     try {
       const r = await api(`/documents/${id}/ai`, jsonOpts('POST', body));
-      out.innerHTML = `<div class="notice info"><b>Resposta do assistente (${esc(r.model)})</b> — gerada por inteligência artificial, confirme no documento.${aviso ? `<br><b>${esc(aviso)}</b>` : ''}<p style="margin:8px 0 0;white-space:pre-wrap">${esc(r.answer)}</p>${r.truncated ? '<p class="hint">O documento é longo: o assistente leu o início e o fim.</p>' : ''}<button class="btn sm" id="aiCopy" style="margin-top:8px">Copiar resposta</button></div>`;
+      out.innerHTML = `<div class="notice info"><b>Resposta do assistente (${esc(r.model)})</b> — gerada por inteligência artificial, confirme no documento.${aviso ? `<br><b>${esc(aviso)}</b>` : ''}<p style="margin:8px 0 0;white-space:pre-wrap">${esc(r.answer)}</p>${r.truncated ? '<p class="hint">O documento é longo: o assistente leu o início e o fim.</p>' : ''}<button class="btn sm" id="aiCopy" style="margin-top:8px">Copiar resposta</button>${supportHtml(r.support)}</div>`;
       $('#aiCopy').onclick = async () => { try { await navigator.clipboard.writeText(r.answer); toast('Resposta copiada.'); } catch { toast('Não foi possível copiar automaticamente.', true); } };
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
     btn.disabled = false;

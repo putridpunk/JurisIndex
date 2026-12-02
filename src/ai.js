@@ -155,6 +155,44 @@ export async function suggestMeta({ url, model, text, fileName = '', natures = [
   return { ...cleanAiMeta(raw, text, natures), model };
 }
 
+/* ---------- fontes de uma explicação: a passagem do documento mais próxima de cada frase ---------- */
+const stems = (s) => [...new Set((strip(s).match(/[a-z0-9]{5,}/g) || []).map((w) => w.slice(0, 6)))];
+const SUPPORT_MIN = 0.6; // fração das palavras características da frase que a passagem tem de conter
+
+/**
+ * Para cada frase da resposta, a frase do documento com mais palavras em comum (sem chamar o modelo outra vez).
+ * Serve para o utilizador conferir depressa; uma frase sem passagem parecida, ou só com um pouco, vem assinalada como sem apoio claro.
+ * @returns {{sentence, page, passage, score, supported}[]}  (frases curtas demais para comparar ficam de fora)
+ */
+export function supportOf(answer, pages, paged) {
+  const segs = [], index = new Map();
+  pages.forEach((text, p) => {
+    for (const raw of String(text || '').split(/(?<=[.!?;])\s+|\n+/)) {
+      const t = raw.replace(/\s+/g, ' ').trim();
+      if (t.length < 25) continue;
+      const set = new Set(stems(t));
+      if (set.size < 3) continue;
+      segs.push({ page: paged ? p + 1 : 0, text: t });
+      const i = segs.length - 1;
+      for (const w of set) { if (!index.has(w)) index.set(w, []); index.get(w).push(i); }
+    }
+  });
+  const out = [];
+  for (const raw of String(answer || '').split(/(?<=[.!?])\s+|\n+/)) {
+    const sentence = raw.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').replace(/\s+/g, ' ').trim();
+    const key = stems(sentence);
+    if (sentence.length < 25 || key.length < 3) continue;
+    const hits = new Map();
+    for (const w of key) for (const i of index.get(w) || []) hits.set(i, (hits.get(i) || 0) + 1);
+    let best = -1, n = 0;
+    for (const [i, c] of hits) if (c > n) { best = i; n = c; }
+    const score = Math.round((n / key.length) * 100) / 100;
+    const seg = best >= 0 ? segs[best] : null;
+    out.push({ sentence, page: seg?.page || 0, passage: seg ? seg.text.slice(0, 400) : '', score, supported: !!seg && n >= 2 && score >= SUPPORT_MIN });
+  }
+  return out.slice(0, 20);
+}
+
 export async function ask({ url, model, doc, pages, task, question, fetchImpl = fetch, timeoutMs = 240_000 }) {
   if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
   if (task === 'pergunta' && !String(question || '').trim()) throw new Error('Escreva a sua pergunta.');
@@ -166,5 +204,5 @@ export async function ask({ url, model, doc, pages, task, question, fetchImpl = 
   }, fetchImpl, timeoutMs);
   const answer = String(j.message?.content ?? '').trim();
   if (!answer) throw new Error('O assistente não devolveu resposta.');
-  return { answer, truncated, model };
+  return { answer, truncated, model, ...(task === 'pergunta' ? {} : { support: supportOf(answer, pages, !!doc.paged) }) };
 }

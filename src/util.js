@@ -107,3 +107,27 @@ export function ptError(e, fallback = 'Ocorreu um erro inesperado. Tente novamen
 export function paragraphsOf(text) {
   return String(text ?? '').split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => /\p{L}{3,}/u.test(s));
 }
+
+const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/**
+ * Dentro de um texto, as palavras seguidas (numa só linha) que mais se parecem com uma passagem: serve para a assinalar ao abrir o documento.
+ * @returns {string} até `size` palavras, ou '' se nenhuma sequência tiver pelo menos 2 palavras características da passagem
+ */
+export function bestPhrase(text, quote, size = 8) {
+  const key = new Set(fold(quote).match(/[a-z0-9]{4,}/g) || []);
+  if (!key.size) return '';
+  let best = { score: 0, phrase: '' };
+  for (const line of String(text ?? '').split(/\n+/)) {
+    const ws = line.trim().split(/\s+/).filter(Boolean);
+    if (ws.length < 4) continue;
+    const n = Math.min(size, ws.length);
+    const hit = ws.map((w) => (key.has(fold(w).replace(/[^a-z0-9]/g, '')) ? 1 : 0));
+    let s = hit.slice(0, n).reduce((a, b) => a + b, 0);
+    for (let i = 0; ; i++) {
+      if (s > best.score) best = { score: s, phrase: ws.slice(i, i + n).join(' ') };
+      if (i + n >= ws.length) break;
+      s += hit[i + n] - hit[i];
+    }
+  }
+  return best.score >= 2 ? best.phrase : '';
+}

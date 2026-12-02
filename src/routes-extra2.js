@@ -23,7 +23,7 @@ import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkIntegrity, repair, lastIntegrity } from './integrity.js';
 import { scanner, buildPdf, ScanError } from './scan.js';
-import { ptError, chunkPlain } from './util.js';
+import { ptError, chunkPlain, bestPhrase } from './util.js';
 import express from 'express';
 import { parseReferences, referenceText } from './refs.js';
 import { DATE_RE } from './ingest.js';
@@ -361,7 +361,15 @@ export function mountExtra2(app, c) {
       const ann = store.db.prepare('SELECT doc_id AS docId, quote FROM annotations WHERE id = ?').get(id);
       try { sense = await semSimilar(ann.quote, { ...semCfg(), excludeDoc: ann.docId, minScore: semStatus(semCfg().model).weak, limit: 8 }); } catch (e) { senseError = ptError(e, 'A pesquisa por significado não respondeu.'); }
     }
-    res.json({ words, sense, senseError });
+    // a frase do documento que mais se parece com o excerto, para a assinalar ao abrir (as páginas de cada documento lêem-se uma só vez)
+    const { quote } = store.db.prepare('SELECT quote FROM annotations WHERE id = ?').get(id);
+    const pages = new Map();
+    const withPhrase = (x) => {
+      if (!pages.has(x.docId)) pages.set(x.docId, store.getPages(x.docId));
+      const p = pages.get(x.docId);
+      return { ...x, phrase: bestPhrase(x.page ? p[x.page - 1] : p.join('\n'), quote) };
+    };
+    res.json({ words: words.map(withPhrase), sense: sense && sense.map(withPhrase), senseError });
   }));
   /** Pergunta a uma coleção inteira: escolhe as passagens mais próximas e deixa o assistente responder com citações. */
   app.post('/api/collections/:id/ask', wrap(async (req, res) => {

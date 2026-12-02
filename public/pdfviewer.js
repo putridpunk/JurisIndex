@@ -416,9 +416,11 @@ export async function mountPdfViewer(host, opts) {
   q('mnext').onclick = () => step(1);
 
   layout();
-  if (opts.query) { bar.querySelector('#pdfq').value = opts.query; }
+  // «phrase»: a frase exata a assinalar; se não se encontrar no texto do PDF, usa-se a pesquisa por palavras («query»)
+  const firstQ = opts.phrase || opts.query;
+  if (firstQ) { bar.querySelector('#pdfq').value = firstQ; }
   await goto(opts.page || 1);
-  if (opts.query) await search(opts.query);
+  if (firstQ && !(await search(firstQ)) && opts.phrase && opts.query) { bar.querySelector('#pdfq').value = opts.query; await search(opts.query); }
 
   return {
     goto: (n) => goto(n),

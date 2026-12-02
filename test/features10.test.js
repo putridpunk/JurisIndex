@@ -323,6 +323,7 @@ test('pesquisa por significado numa coleção; «onde mais aparece» num excerto
   assert.equal(sim.status, 200);
   assert.ok(sim.body.words.some((x) => x.docId === c.id), 'por palavras: o documento parecido, fora da coleção');
   assert.ok(sim.body.words.every((x) => x.docId !== a.id), 'nunca o próprio documento');
+  assert.match(sim.body.words.find((x) => x.docId === c.id).phrase, /arrendatário deve pagar a renda/, 'a frase a assinalar vem com o resultado');
   assert.ok(sim.body.sense.some((x) => x.docId === c.id), 'por significado: o mesmo');
   assert.ok(sim.body.sense.every((x) => x.docId !== a.id && x.docId !== b.id), 'o seguro não é parecido');
   assert.equal((await j('/api/annotations/99999/similar')).status, 404);
@@ -336,5 +337,25 @@ test('pesquisa por significado numa coleção; «onde mais aparece» num excerto
   const simples = await send('POST', `/api/documents/${a.id}/ai`, { task: 'simples' });
   assert.equal(simples.status, 200);
   assert.match(simples.body.answer, /palavras simples/);
+  assert.ok(Array.isArray(simples.body.support), 'a explicação traz as passagens para conferir');
+  assert.equal((await send('POST', `/api/documents/${a.id}/ai`, { task: 'pergunta', question: 'Quando cessa?' })).body.support, undefined, 'as perguntas não levam');
   chatReply = {};
+});
+
+test('frase a assinalar e fontes da explicação: a passagem mais parecida e o aviso do que não tem apoio', async () => {
+  const { bestPhrase } = await import('../src/util.js');
+  const { supportOf } = await import('../src/ai.js');
+  const texto = 'Introdução ao tema.\nO arrendatário deve pagar a renda ao senhorio no prazo fixado pelo contrato de arrendamento.\nOutra linha sem relação.';
+  assert.equal(bestPhrase(texto, 'a renda do arrendatário ao senhorio', 8), 'O arrendatário deve pagar a renda ao senhorio', 'sequência de palavras seguidas, numa só linha');
+  assert.equal(bestPhrase(texto, 'seguradora indemniza o segurado'), '');
+  assert.equal(bestPhrase('', 'qualquer coisa'), '');
+
+  const pages = ['O arrendatário deve pagar a renda ao senhorio no prazo fixado pelo contrato. A mora do devedor obriga a indemnizar o credor.', 'O contrato cessa por caducidade, revogação ou resolução fundamentada.'];
+  const s = supportOf('O inquilino tem de pagar a renda ao senhorio no prazo do contrato. O Supremo Tribunal apoia esta ideia noutros países. Curto.', pages, true);
+  assert.equal(s.length, 2, 'as frases curtas demais ficam de fora');
+  assert.equal(s[0].supported, true);
+  assert.equal(s[0].page, 1);
+  assert.match(s[0].passage, /arrendatário deve pagar a renda/);
+  assert.equal(s[1].supported, false, 'sem passagem parecida vem assinalada');
+  assert.deepEqual(supportOf('Texto qualquer sobre nada em concreto aqui.', [], true).map((x) => x.supported), [false], 'sem texto no documento nada tem apoio');
 });

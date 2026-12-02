@@ -18,7 +18,7 @@ export function paragraphOf(paragraphs, quote) {
  * @param host elemento onde desenhar
  * @param opts { id, ann (anotações do documento), focus (id do excerto a mostrar), onSaved (depois de guardar um excerto) }
  */
-export async function mountParagraphs(host, { id, ann, focus = 0, onSaved }) {
+export async function mountParagraphs(host, { id, ann, focus = 0, phrase = '', onSaved }) {
   host.innerHTML = '<div class="loading"><span class="spin"></span>A preparar o texto…</div>';
   let data;
   try { data = await api(`/documents/${id}/paragraphs`); } catch (e) { host.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
@@ -66,6 +66,14 @@ export async function mountParagraphs(host, { id, ann, focus = 0, onSaved }) {
     setTimeout(() => it.classList.remove('flash'), 2200);
   }));
 
+  // uma frase a assinalar (vinda de «Onde mais aparece»): sublinha-a no parágrafo e leva-o ao centro
+  const ph = squash(phrase);
+  const at = ph ? paras.findIndex((p) => p.includes(ph)) : -1;
+  if (at >= 0) {
+    const p = $(`#para${at} p`, host), t = paras[at], k = t.indexOf(ph);
+    p.innerHTML = `${esc(t.slice(0, k))}<mark class="found">${esc(ph)}</mark>${esc(t.slice(k + ph.length))}`;
+    p.closest('.para').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
   if (focus) {
     const a = ann.find((x) => x.id === +focus);
     const i = a ? paragraphOf(paras, a.quote) : -1;
