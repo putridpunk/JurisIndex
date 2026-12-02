@@ -11,7 +11,7 @@ import { ask, askSources, suggestMeta, listModels, DEFAULT_URL } from './ai.js';
 import { NATURES } from './suggest.js';
 import { startRescan, rescanState, applyRescan } from './rescan.js';
 import { checkUpdate, downloadInstaller } from './update.js';
-import { status as semStatus, indexLibrary, search as semSearch, searchItems as semItems, passages as semPassages, calibrate as semCalibrate } from './semantic.js';
+import { status as semStatus, indexLibrary, search as semSearch, searchItems as semItems, passages as semPassages, similarTo as semSimilar, calibrate as semCalibrate } from './semantic.js';
 import { annotatePdf } from './annotpdf.js';
 import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
 import { buildPrep, prepPdf, prepDocx } from './prep.js';
@@ -289,7 +289,7 @@ export function mountExtra2(app, c) {
     const id = idParam(req);
     const row = docOr404(id);
     if (!flag('aiEnabled')) throw httpErr(403, 'O assistente está desativado. Pode ativá-lo em Manutenção.');
-    const task = req.body.task === 'pergunta' ? 'pergunta' : 'resumo';
+    const task = ['pergunta', 'simples'].includes(req.body.task) ? req.body.task : 'resumo';
     try {
       res.json(await ask({
         url: store.getSetting('aiUrl') || DEFAULT_URL, model: store.getSetting('aiModel') || '', task, question: req.body.question,
@@ -341,7 +341,27 @@ export function mountExtra2(app, c) {
     const q = String(req.query.q ?? '').trim();
     if (!q) throw httpErr(400, 'Escreva o que procura.');
     const scope = ['excerpts', 'clauses'].includes(req.query.scope) ? req.query.scope : 'docs';
-    try { res.json({ scope, results: scope === 'docs' ? await semSearch(q, semCfg()) : await semItems(q, scope, semCfg()) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
+    // «collection»: restringe a pesquisa aos documentos de uma coleção (não se aplica às cláusulas)
+    let docIds = null;
+    if (req.query.collection) {
+      const cid = Number(req.query.collection);
+      if (!Number.isInteger(cid) || !store.getCollection(cid)) throw httpErr(404, 'Coleção não encontrada.');
+      docIds = store.search({ collection: String(cid), unlimited: true }).results.map((d) => d.id);
+    }
+    const opts = { ...semCfg(), docIds };
+    try { res.json({ scope, collection: docIds ? Number(req.query.collection) : 0, results: scope === 'docs' ? await semSearch(q, opts) : await semItems(q, scope, opts) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
+  }));
+  /** «Onde mais aparece»: passagens de outros documentos com as mesmas palavras e, se a pesquisa por significado estiver ligada, com sentido parecido. */
+  app.get('/api/annotations/:id/similar', wrap(async (req, res) => {
+    const id = idParam(req);
+    const words = store.similarByWords(id, 8);
+    if (!words) throw httpErr(404, 'Excerto não encontrado.');
+    let sense = null, senseError = '';
+    if (semOn()) {
+      const ann = store.db.prepare('SELECT doc_id AS docId, quote FROM annotations WHERE id = ?').get(id);
+      try { sense = await semSimilar(ann.quote, { ...semCfg(), excludeDoc: ann.docId, minScore: semStatus(semCfg().model).weak, limit: 8 }); } catch (e) { senseError = ptError(e, 'A pesquisa por significado não respondeu.'); }
+    }
+    res.json({ words, sense, senseError });
   }));
   /** Pergunta a uma coleção inteira: escolhe as passagens mais próximas e deixa o assistente responder com citações. */
   app.post('/api/collections/:id/ask', wrap(async (req, res) => {

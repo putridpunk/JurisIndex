@@ -656,7 +656,7 @@ table.cal li { margin: 2px 0; }
 .audlist li { margin: 6px 0; }
 .audlist li.late { color: var(--danger); font-weight: 600; }
 .badge-late { font-weight: 700; font-size: .85rem; }
-.viewer.paramode { overflow: auto; background: var(--card); padding: 14px 18px; }
+.viewer.paramode, html[data-theme='dark'] .viewer.paramode, html[data-theme='contrast'] .viewer.paramode { overflow: auto; background: var(--card); padding: 14px 18px; }
 .paras { list-style: none; margin: 0; padding: 0; }
 .para { padding: 8px 10px 8px 12px; margin: 4px 0; border-left: 4px solid transparent; border-radius: var(--r); }
 .para p { margin: 0 0 6px; line-height: 1.6; }

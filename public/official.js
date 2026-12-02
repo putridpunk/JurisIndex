@@ -24,8 +24,8 @@ export function courtBase(tribunal) {
   if (/tribunal central administrativo norte/.test(t)) return dgsi('jtcn', 'TCA Norte');
   if (/tribunal constitucional/.test(t)) return { label: 'Abrir a pesquisa de acórdãos do Tribunal Constitucional', url: 'https://www.tribunalconstitucional.pt/tc/acordaos/' };
   if (/tribunal de justica da uniao europeia/.test(t)) return { label: 'Abrir a pesquisa do Tribunal de Justiça da UE', url: 'https://curia.europa.eu/juris/recherche.jsf?language=pt' };
-  if (/tribunal europeu dos direitos/.test(t)) return { label: 'Abrir a base HUDOC (TEDH)', url: 'https://hudoc.echr.coe.int/por' };
-  if (/tribunal de contas/.test(t)) return { label: 'Abrir a pesquisa do Tribunal de Contas', url: 'https://www.tribunaldecontas.pt/pt/jurisprudencia/' };
+  if (/tribunal europeu dos direitos/.test(t)) return { label: 'Abrir a base HUDOC (TEDH)', url: 'https://hudoc.echr.coe.int/' };
+  if (/tribunal de contas/.test(t)) return { label: 'Abrir a pesquisa do Tribunal de Contas', url: 'https://www.tcontas.pt/pt-pt/Jurisprudencia/Pages/Jurisprudencia.aspx' };
   return null;
 }
 

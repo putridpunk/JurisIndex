@@ -1,4 +1,4 @@
-import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, download, fmtDate, fmtTs } from '../core.js';
+import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, download, fmtDate, fmtTs, short } from '../core.js';
 import { cite, STYLES } from '../cite.js';
 import { CATS, catChip } from '../categories.js';
 import { bindListKeys, press } from '../listkeys.js';
@@ -35,6 +35,7 @@ export default async function excerpts({ params, live }) {
         <div class="r-meta"><a href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">${esc(x.title)}</a>${x.page ? `<span>· p. ${x.page}</span>` : ''}${x.author ? `<span>· ${esc(x.author)}</span>` : ''}${x.date ? `<span>· ${esc(fmtDate(x.date))}</span>` : ''}<span class="muted">· guardado a ${esc(fmtTs(x.createdAt))}</span></div>
         <div class="actions"><button class="btn sm" data-copy="${x.id}">Copiar com citação</button>
           <a class="btn sm" href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}">Abrir no documento</a>
+          <button class="btn sm" data-similar="${x.id}" title="Procura passagens parecidas nos outros documentos, por palavras e, se estiver ligada, por significado">Onde mais aparece</button>
           <button class="btn sm" data-edit="${x.id}">Editar</button><button class="btn sm danger" data-del="${x.id}">Apagar</button></div></article>`).join('')
     : `<div class="card empty"><h2>${q ? 'Nenhum excerto encontrado' : 'Ainda não guardou excertos'}</h2><p>${q ? 'Experimente outros termos.' : 'Na ficha de um documento, escreva ou cole uma passagem e carregue em “Guardar excerto”.'}</p></div>`}`;
   bindListKeys({ hash: '#/excertos', rows: () => $$('.excerpt'), actions: { o: (r) => press(r, 'a.btn'), c: (r) => press(r, '[data-copy]'), e: (r) => press(r, '[data-edit]') } });
@@ -51,6 +52,19 @@ export default async function excerpts({ params, live }) {
     downloadBlob(blob, 'excertos.txt');
   };
   $('#exDocx').onclick = () => { download('/api/excerpts.docx?' + new URLSearchParams({ ...(q ? { q } : {}), ...(cat ? { color: cat } : {}), style })); toast('O rascunho em Word vai ser descarregado, com as categorias separadas.'); };
+  $$('[data-similar]').forEach((b) => (b.onclick = async () => {
+    let r;
+    try { r = await api(`/annotations/${b.dataset.similar}/similar`); } catch (e) { toast(e.message, true); return; }
+    const link = (x) => `<a href="#/doc/${x.docId}${x.page ? '?page=' + x.page : ''}" data-close>${esc(x.title)}</a>${x.page ? ` <span class="muted">· p. ${x.page}</span>` : ''}`;
+    const byWords = r.words.length ? `<ul class="plain">${r.words.map((x) => `<li>${link(x)}<br><span class="snip">${x.snippet}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhum outro documento usa estas palavras.</p>';
+    const bySense = r.sense === null ? '<p class="muted">A pesquisa por significado está desligada. Pode ativá-la em Manutenção.</p>'
+      : r.senseError ? `<p class="muted">${esc(r.senseError)}</p>`
+        : r.sense.length ? `<ul class="plain">${r.sense.map((x) => `<li>${link(x)} <span class="muted">· proximidade ${Math.round(x.score * 100)}%</span><br><span class="snip">${esc(short(x.text, 260))}</span></li>`).join('')}</ul>`
+          : '<p class="muted">Nenhuma passagem de outro documento se aproxima o bastante em sentido.</p>';
+    await dialog({ title: 'Onde mais aparece', text: 'Passagens de outros documentos parecidas com este excerto. É uma aproximação: confirme sempre no texto.', ok: '', cancel: 'Fechar',
+      fields: `<div class="similar"><h4>Pelas mesmas palavras</h4>${byWords}<h4>Pelo mesmo sentido</h4>${bySense}</div>`,
+      onOpen: (d) => d.querySelectorAll('[data-close]').forEach((a) => a.addEventListener('click', () => d.close('cancel'))) });
+  }));
   $$('[data-edit]').forEach((b) => (b.onclick = async () => {
     const x = byId(b.dataset.edit);
     const v = await dialog({ title: 'Editar excerto', ok: 'Guardar', fields: `<div class="field"><label for="e_q">Excerto</label><textarea id="e_q" name="quote" required>${esc(x.quote)}</textarea></div>

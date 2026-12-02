@@ -729,6 +729,10 @@ test('interface: anotar por parágrafos guarda o excerto (ou só a frase selecio
   await page.waitForSelector('.para');
   assert.equal(await page.locator('.para').count(), 3);
   assert.equal(await page.locator('#bParas').getAttribute('aria-pressed'), 'true');
+  // no tema escuro a área de leitura não fica branca (o texto claro desaparecia)
+  const tema = await page.evaluate(() => { const t = document.documentElement.dataset.theme || ''; document.documentElement.dataset.theme = 'dark'; return t; });
+  assert.notEqual(await page.locator('.viewer.paramode').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)');
+  await page.evaluate((t) => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }, tema);
   // anotar o primeiro parágrafo inteiro
   await page.locator('[data-note="0"]').click();
   await page.waitForSelector('dialog[open] #pn_cat');
@@ -786,4 +790,25 @@ test('interface: o painel avisa dos diplomas revogados ainda citados e a ficha t
   assert.match(dl.suggestedFilename(), /^Notas - .*\.docx$/);
   await page.close();
   await fetch(base + '/api/diploma-checks?key=decreto-lei:47344:1966', { method: 'DELETE' });
+});
+
+test('interface: «Onde mais aparece» nos excertos mostra os outros documentos com as mesmas palavras e avisa que o significado está desligado', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const frase = 'A usucapião exige posse pública pacífica e continuada durante vinte anos';
+  const a = await ingestTxt('Estudo sobre usucapião (origem)', `${frase}. Texto de apoio suficiente para o teste.`);
+  const b = await ingestTxt('Outro estudo sobre usucapião', `Para a aquisição, a posse pacífica e pública tem de ser continuada. ${frase.toLowerCase()}. Mais texto.`);
+  await fetch(`${base}/api/documents/${a.id}/annotations`, { method: 'POST', headers: hdr, body: JSON.stringify({ kind: 'excerpt', quote: frase, color: 'verde' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/excertos?q=usucapi`);
+  await page.locator('[data-similar]').first().click();
+  const dlg = page.locator('dialog[open]');
+  await dlg.getByText('Pelas mesmas palavras').waitFor();
+  assert.match(await dlg.innerText(), /Outro estudo sobre usucapião/);
+  assert.doesNotMatch(await dlg.locator('ul').first().innerText(), /\(origem\)/, 'não repete o próprio documento');
+  assert.match(await dlg.innerText(), /pesquisa por significado está desligada/);
+  assert.deepEqual(await axeBad(page), []);
+  await dlg.locator('a', { hasText: 'Outro estudo' }).click();
+  await page.waitForURL(new RegExp(`#/doc/${b.id}`));
+  assert.equal(await page.locator('dialog[open]').count(), 0, 'a janela fecha ao abrir o documento');
+  await page.close();
 });

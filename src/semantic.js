@@ -163,12 +163,14 @@ const queryVec = async (q, { url, model, fetchImpl = fetch }) => {
 };
 
 /** Documentos mais próximos do sentido da pergunta, com a melhor passagem de cada um. */
-export async function search(q, { url, model, limit = 20, fetchImpl = fetch }) {
+export async function search(q, { url, model, limit = 20, docIds = null, fetchImpl = fetch }) {
   if (!String(q || '').trim()) return [];
   const query = await queryVec(q, { url, model, fetchImpl });
+  const only = docIds ? new Set(docIds) : null; // só estes documentos (por exemplo, os de uma coleção)
   const best = new Map();
   for (const c of load()) {
     if (c.v.length !== query.length) continue; // índice feito com outro modelo
+    if (only && !only.has(c.id)) continue;
     const s = dot(query, c.v);
     const cur = best.get(c.id);
     if (!cur || s > cur.score) best.set(c.id, { id: c.id, score: s, page: c.page, snippet: c.preview });
@@ -181,10 +183,12 @@ export async function search(q, { url, model, limit = 20, fetchImpl = fetch }) {
 }
 
 /** Excertos guardados ou cláusulas mais próximos do sentido da pergunta. */
-export async function searchItems(q, kind, { url, model, limit = 20, fetchImpl = fetch }) {
+export async function searchItems(q, kind, { url, model, limit = 20, docIds = null, fetchImpl = fetch }) {
   if (!String(q || '').trim()) return [];
   const query = await queryVec(q, { url, model, fetchImpl });
-  const top = loadItems(kind).filter((c) => c.v.length === query.length).map((c) => ({ id: c.id, score: dot(query, c.v) })).sort((a, b) => b.score - a.score).slice(0, limit * 2);
+  let only = null; // excertos: só os dos documentos indicados
+  if (docIds && kind !== 'clauses') only = new Set(docIds.length ? store.db.prepare(`SELECT id FROM annotations WHERE kind = 'excerpt' AND doc_id IN (${docIds.map(() => '?').join(',')})`).all(...docIds).map((r) => r.id) : []);
+  const top = loadItems(kind).filter((c) => c.v.length === query.length && (!only || only.has(c.id))).map((c) => ({ id: c.id, score: dot(query, c.v) })).sort((a, b) => b.score - a.score).slice(0, limit * 2);
   if (!top.length) return [];
   const ids = top.map((t) => t.id), marks = ids.map(() => '?').join(',');
   const rows = kind === 'clauses'
@@ -192,6 +196,23 @@ export async function searchItems(q, kind, { url, model, limit = 20, fetchImpl =
     : store.db.prepare(`SELECT a.id, a.doc_id AS docId, a.page, a.quote, a.note, a.color, d.title FROM annotations a JOIN documents d ON d.id = a.doc_id AND d.deleted_at = '' WHERE a.kind = 'excerpt' AND a.id IN (${marks})`).all(...ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
   return top.filter((t) => byId.has(t.id)).slice(0, limit).map((t) => ({ ...byId.get(t.id), score: Math.round(t.score * 100) / 100 }));
+}
+
+/** Passagens de outros documentos com o sentido de um texto (por exemplo, um excerto guardado): a melhor de cada documento. */
+export async function similarTo(text, { excludeDoc = 0, minScore = 0, url, model, limit = 8, fetchImpl = fetch }) {
+  const query = await queryVec(text, { url, model, fetchImpl });
+  const best = new Map();
+  for (const c of load()) {
+    if (c.id === excludeDoc || c.v.length !== query.length) continue;
+    const s = dot(query, c.v);
+    if (s < minScore) continue;
+    const cur = best.get(c.id);
+    if (!cur || s > cur.score) best.set(c.id, { docId: c.id, page: c.page, text: c.preview, score: s });
+  }
+  const top = [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit * 2);
+  if (!top.length) return [];
+  const info = new Map(store.db.prepare(`SELECT id, title FROM documents WHERE deleted_at = '' AND id IN (${top.map(() => '?').join(',')})`).all(...top.map((t) => t.docId)).map((d) => [d.id, d.title]));
+  return top.filter((t) => info.has(t.docId)).slice(0, limit).map((t) => ({ ...t, title: info.get(t.docId), score: Math.round(t.score * 100) / 100 }));
 }
 
 /** As passagens que melhor respondem a uma pergunta, só dentro de certos documentos (por exemplo, os de uma coleção). */

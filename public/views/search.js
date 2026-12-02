@@ -9,10 +9,11 @@ const ADV_ALL = [...ADV, 'natureIs', 'authorIs', 'keywordIs', 'tagIs', 'category
 export default async function searchView({ params, live }) {
   const [f, hist, saved, sem] = await Promise.all([getFacets(), api('/history'), api('/saved-searches'), api('/semantic/status').catch(() => ({ enabled: false }))]);
   const bySense = params.modo === 'sentido' && sem.enabled;
+  const cols = sem.enabled ? await api('/collections').catch(() => []) : [];
   const hasQuery = ['q', ...ADV_ALL].some((k) => params[k]);
   let r = null, semErr = '';
   if (bySense) {
-    if (params.q) { try { r = await api('/semantic/search?' + qs({ q: params.q, scope: params.alvo })); } catch (e) { semErr = e.message; } }
+    if (params.q) { try { r = await api('/semantic/search?' + qs({ q: params.q, scope: params.alvo, collection: params.colecao })); } catch (e) { semErr = e.message; } }
   } else if (hasQuery) r = await api('/search?' + qs({ pageSize: 20, sort: 'relevance', ...params }));
   if (!live()) return;
   const advOpen = ADV_ALL.some((k) => params[k]);
@@ -27,6 +28,7 @@ export default async function searchView({ params, live }) {
         <label class="check"><input type="radio" name="modo" value="" ${bySense ? '' : 'checked'}> Por palavras (exata, com filtros)</label>
         <label class="check"><input type="radio" name="modo" value="sentido" ${bySense ? 'checked' : ''}> Por significado (frases e ideias, sem filtros)</label>
         <div class="field" style="max-width:20rem"><label for="alvo">Procurar por significado em</label><select id="alvo" name="alvo"><option value="">Documentos</option><option value="excerpts" ${params.alvo === 'excerpts' ? 'selected' : ''}>Excertos guardados</option><option value="clauses" ${params.alvo === 'clauses' ? 'selected' : ''}>Cláusulas e modelos</option></select></div>
+        ${cols.length ? `<div class="field" style="max-width:20rem"><label for="colecao">Limitar a uma coleção (não se aplica às cláusulas)</label><select id="colecao" name="colecao"><option value="">Toda a biblioteca</option>${cols.map((c) => `<option value="${c.id}" ${String(params.colecao) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
         ${sem.indexed < sem.eligible || sem.pendingItems ? `<span class="hint">O índice está incompleto (${sem.indexed} de ${sem.eligible} documentos${sem.pendingItems ? `, ${sem.pendingItems} excertos ou cláusulas por indexar` : ''}). Complete-o em Manutenção.</span>` : ''}</fieldset>` : ''}
       ${hist.length ? `<div class="history"><span class="muted">Pesquisas recentes:</span>${hist.map((h) => `<a class="chip" href="#/search?${qs({ q: h })}">${esc(h)}</a>`).join('')}<button type="button" class="btn link" id="clearHist">Limpar histórico</button></div>` : ''}
       ${searchSaved.length ? `<div class="history"><span class="muted">Pesquisas guardadas:</span>${searchSaved.map((s) => `<span class="chip savedchip"><a href="#/search?${esc(s.query)}">${esc(s.name)}</a>${newsLink(s)}<button type="button" class="chipx" data-del="${s.id}" aria-label="Apagar a pesquisa guardada ${esc(s.name)}">Apagar</button></span>`).join('')}</div>` : ''}
@@ -67,7 +69,7 @@ export default async function searchView({ params, live }) {
 function renderSense(r, err, params, weakScore = 0.45) {
   if (err) return `<div class="notice err">${esc(err)}</div>`;
   if (!r) return '<div class="card empty"><h2>Descreva o que procura</h2><p>Escreva uma frase ou uma ideia, por exemplo «cessação do contrato sem motivo válido». A aplicação procura as passagens com sentido parecido, mesmo que usem outras palavras.</p></div>';
-  if (!r.results.length) return '<div class="card empty"><h2>Nada com sentido parecido</h2><p>O índice pode estar vazio. Crie-o em Manutenção, no assistente.</p></div>';
+  if (!r.results.length) return `<div class="card empty"><h2>Nada com sentido parecido</h2><p>${r.collection ? 'A coleção escolhida pode estar vazia ou ainda sem índice. Experimente «Toda a biblioteca» ou complete o índice em Manutenção.' : 'O índice pode estar vazio. Crie-o em Manutenção, no assistente.'}</p></div>`;
   const weak = Math.max(...r.results.map((x) => x.score)) < weakScore
     ? `<div class="notice warn">Nenhum resultado parece muito próximo do que escreveu (a melhor proximidade é ${Math.round(Math.max(...r.results.map((x) => x.score)) * 100)}%). Os que se seguem são os menos distantes, não necessariamente relevantes. Experimente descrever a ideia de outra forma.</div>` : '';
   if (r.scope === 'excerpts') {

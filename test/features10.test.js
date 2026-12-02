@@ -295,3 +295,46 @@ test('diplomas: avisa dos revogados que ainda são citados e dos confirmados há
   await j('/api/documents/' + d.id, { method: 'DELETE' });
   assert.deepEqual((await j('/api/stats')).body.diplomaAlerts, { stale: [], revoked: [] });
 });
+
+test('pesquisa por significado numa coleção; «onde mais aparece» num excerto; explicação em linguagem simples', async () => {
+  await send('PUT', '/api/settings', { aiEnabled: true, aiUrl: fakeUrl, aiModel: 'fake-chat', aiEmbedModel: 'fake-embed' });
+  const renda = 'O arrendatário deve pagar a renda ao senhorio no prazo fixado e o contrato de arrendamento cessa por resolução. ';
+  const a = await ingest('col-a.txt', renda.repeat(8), { title: 'Arrendamento na coleção' });
+  const b = await ingest('col-b.txt', 'A seguradora indemniza o segurado pelos danos do veículo automóvel após o sinistro rodoviário. '.repeat(8), { title: 'Seguro automóvel' });
+  const c = await ingest('col-c.txt', renda.repeat(8) + 'Fora de qualquer coleção.', { title: 'Arrendamento fora da coleção' });
+  const col = (await send('POST', '/api/collections', { name: 'Processo do senhorio' })).body;
+  await send('POST', '/api/bulk', { ids: [a.id, b.id], action: 'addToCollection', value: col.id });
+  await send('POST', '/api/semantic/index', {});
+  assert.ok(await wait(async () => { const s = (await j('/api/semantic/status')).body; return !s.job.running && s.indexed >= 3 ? s : null; }, 200), 'o índice termina');
+
+  const q = encodeURIComponent('arrendatário renda senhorio');
+  const todos = (await j('/api/semantic/search?q=' + q)).body.results.map((d) => d.id);
+  assert.ok(todos.includes(a.id) && todos.includes(c.id), 'sem filtro aparecem os dois');
+  const so = await j(`/api/semantic/search?q=${q}&collection=${col.id}`);
+  assert.equal(so.status, 200);
+  assert.equal(so.body.collection, col.id);
+  assert.ok(so.body.results.every((d) => [a.id, b.id].includes(d.id)), 'só documentos da coleção');
+  assert.ok(so.body.results.some((d) => d.id === a.id));
+  assert.equal((await j(`/api/semantic/search?q=${q}&collection=99999`)).status, 404);
+  assert.equal((await j(`/api/semantic/search?q=${q}&collection=abc`)).status, 404);
+
+  const ex = (await send('POST', `/api/documents/${a.id}/annotations`, { kind: 'excerpt', quote: 'O arrendatário deve pagar a renda ao senhorio no prazo fixado', page: 0 })).body;
+  const sim = await j(`/api/annotations/${ex.id}/similar`);
+  assert.equal(sim.status, 200);
+  assert.ok(sim.body.words.some((x) => x.docId === c.id), 'por palavras: o documento parecido, fora da coleção');
+  assert.ok(sim.body.words.every((x) => x.docId !== a.id), 'nunca o próprio documento');
+  assert.ok(sim.body.sense.some((x) => x.docId === c.id), 'por significado: o mesmo');
+  assert.ok(sim.body.sense.every((x) => x.docId !== a.id && x.docId !== b.id), 'o seguro não é parecido');
+  assert.equal((await j('/api/annotations/99999/similar')).status, 404);
+  const nota = (await send('POST', `/api/documents/${a.id}/annotations`, { kind: 'note', note: 'só uma nota' })).body;
+  assert.equal((await j(`/api/annotations/${nota.id}/similar`)).status, 404, 'notas não têm «onde mais aparece»');
+  await send('PUT', '/api/settings', { aiEmbedModel: '' });
+  assert.equal((await j(`/api/annotations/${ex.id}/similar`)).body.sense, null, 'sem pesquisa por significado só vêm as palavras');
+  await send('PUT', '/api/settings', { aiEmbedModel: 'fake-embed' });
+
+  chatReply = 'Em palavras simples: o inquilino tem de pagar a renda a tempo.';
+  const simples = await send('POST', `/api/documents/${a.id}/ai`, { task: 'simples' });
+  assert.equal(simples.status, 200);
+  assert.match(simples.body.answer, /palavras simples/);
+  chatReply = {};
+});

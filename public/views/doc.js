@@ -277,7 +277,7 @@ export default async function docView({ params, args, live }) {
 
     ${settings.aiEnabled ? `<section class="related"><div class="section-title"><h2>Assistente (opcional)</h2><a href="#/manutencao">Definições</a></div>
       <div class="card"><p class="hint">O assistente corre neste computador e lê o texto deste documento; nada sai daqui. As respostas podem ter erros: confirme sempre no documento.</p>
-        <div class="actions"><button class="btn" id="aiSum">Resumir este documento</button></div>
+        <div class="actions"><button class="btn" id="aiSum">Resumir este documento</button><button class="btn" id="aiPlain" title="Um texto curto, sem jargão, do que estava em causa e do que foi decidido, para explicar a quem não é jurista">Explicar em linguagem simples</button></div>
         <div class="field" style="margin-top:14px"><label for="aiQ">Pergunta sobre este documento</label><input id="aiQ" maxlength="500" autocomplete="off" placeholder="Por exemplo: qual é o prazo previsto?"></div>
         <button class="btn primary" id="aiAsk">Perguntar</button><div id="aiOut" aria-live="polite" style="margin-top:14px"></div></div></section>` : ''}
 
@@ -406,19 +406,20 @@ export default async function docView({ params, args, live }) {
     if (!v) return;
     try { await api('/clauses', jsonOpts('POST', { ...v, sourceDocId: +id })); toast('Cláusula guardada.'); } catch (e) { toast(e.message, true); }
   }));
-  const aiRun = async (body, btn) => {
+  const aiRun = async (body, btn, aviso = '') => {
     const out = $('#aiOut');
     btn.disabled = true;
     out.innerHTML = '<span class="spin"></span>O assistente está a ler o documento… pode demorar um minuto.';
     try {
       const r = await api(`/documents/${id}/ai`, jsonOpts('POST', body));
-      out.innerHTML = `<div class="notice info"><b>Resposta do assistente (${esc(r.model)})</b> — gerada por inteligência artificial, confirme no documento.<p style="margin:8px 0 0;white-space:pre-wrap">${esc(r.answer)}</p>${r.truncated ? '<p class="hint">O documento é longo: o assistente leu o início e o fim.</p>' : ''}<button class="btn sm" id="aiCopy" style="margin-top:8px">Copiar resposta</button></div>`;
+      out.innerHTML = `<div class="notice info"><b>Resposta do assistente (${esc(r.model)})</b> — gerada por inteligência artificial, confirme no documento.${aviso ? `<br><b>${esc(aviso)}</b>` : ''}<p style="margin:8px 0 0;white-space:pre-wrap">${esc(r.answer)}</p>${r.truncated ? '<p class="hint">O documento é longo: o assistente leu o início e o fim.</p>' : ''}<button class="btn sm" id="aiCopy" style="margin-top:8px">Copiar resposta</button></div>`;
       $('#aiCopy').onclick = async () => { try { await navigator.clipboard.writeText(r.answer); toast('Resposta copiada.'); } catch { toast('Não foi possível copiar automaticamente.', true); } };
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
     btn.disabled = false;
   };
   if ($('#aiSum')) {
     $('#aiSum').onclick = (e) => aiRun({ task: 'resumo' }, e.target);
+    $('#aiPlain').onclick = (e) => aiRun({ task: 'simples' }, e.target, 'Explicação em linguagem simples, para rever e adaptar antes de a enviar a um cliente.');
     $('#aiAsk').onclick = (e) => aiRun({ task: 'pergunta', question: $('#aiQ').value }, e.target);
   }
 

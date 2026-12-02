@@ -838,6 +838,33 @@ export function docMatches(id, q, limit = 30) {
     .sort((a, b) => a.page - b.page);
 }
 
+/**
+ * Outras passagens, noutros documentos, que usam as palavras de um excerto guardado (as mais raras primeiro, por relevância).
+ * @returns {null | {docId, title, page, snippet}[]}  null se o excerto não existir
+ */
+export function similarByWords(annId, limit = 8) {
+  const a = db.prepare("SELECT doc_id AS docId, quote FROM annotations WHERE id = ? AND kind = 'excerpt'").get(annId);
+  if (!a) return null;
+  const words = [...new Set(String(a.quote).normalize('NFC').toLowerCase().match(/\p{L}{5,}/gu) || [])].slice(0, 14);
+  const expr = words.length ? tokenExprs(words.join(' ')).join(' OR ') : '';
+  if (!expr) return [];
+  const rows = db
+    .prepare(`SELECT CAST(rowid / ${PAGE_BASE} AS INTEGER) AS docId, rowid % ${PAGE_BASE} AS page, snippet(search_pages, 0, char(1), char(2), ' … ', 32) AS sn
+      FROM search_pages WHERE search_pages MATCH ? AND CAST(rowid / ${PAGE_BASE} AS INTEGER) != ? ORDER BY bm25(search_pages) LIMIT ?`)
+    .all(expr, a.docId, limit * 6);
+  const seen = new Set(), out = [];
+  const title = db.prepare("SELECT title FROM documents WHERE id = ? AND deleted_at = ''");
+  for (const r of rows) {
+    if (seen.has(r.docId)) continue;
+    const d = title.get(r.docId);
+    if (!d) continue;
+    seen.add(r.docId);
+    out.push({ docId: r.docId, title: d.title, page: r.page, snippet: MARK(r.sn) });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /* ---------- agregados ---------- */
 const LIVE_TERMS = "FROM terms t JOIN documents d ON d.id = t.doc_id AND d.deleted_at = ''";
 
