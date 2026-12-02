@@ -53,7 +53,7 @@ export default async function docView({ params, args, live }) {
       refresh();
     } catch (e) { toast(e.message, true); }
   };
-  const extLinks = (ref) => officialLinks(ref).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' · ');
+  const extLinks = (ref) => officialLinks(ref, { tribunal: d.tribunal }).map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join(' · ');
   const dd = (label, html) => `<div><dt>${label}</dt><dd>${html}</dd></div>`;
   const inTrash = !!d.deletedAt;
 
@@ -252,6 +252,7 @@ export default async function docView({ params, args, live }) {
           <div class="field"><label for="annNote">Comentário (opcional)</label><input id="annNote" maxlength="500"></div></div>
         <div class="actions"><button class="btn primary" type="submit">Guardar excerto</button><button class="btn" type="button" id="annNoteBtn">Guardar só como nota da página</button></div></form>
         ${ann.some((a) => a.kind === 'excerpt') ? `<div class="field annfilter"><label for="annCat">Mostrar excertos</label><select id="annCat"><option value="">Todas as categorias</option>${Object.entries(CATS).map(([c, l]) => `<option value="${c}">${l} (${ann.filter((a) => a.kind === 'excerpt' && catOf(a.color) === c).length})</option>`).join('')}</select></div>` : ''}
+        ${ann.length ? `<div class="actions" style="margin-top:14px"><button class="btn" id="annDocx" title="Um ficheiro Word só com as notas e os excertos deste documento, pela ordem do texto">Exportar as notas deste documento para Word</button></div>` : ''}
         ${ann.length ? `<div class="annlist">${ann.map((a) => `<div class="annitem" data-ann="${a.id}" data-cat="${a.kind === 'excerpt' ? catOf(a.color) : ''}">
           ${a.kind === 'excerpt' ? `${catChip(a.color)}<blockquote>“${esc(a.quote)}”</blockquote>` : '<span class="tag-ocr">Nota</span>'}
           ${a.note ? `<p>${a.kind === 'excerpt' ? '<b>Comentário:</b> ' : ''}${esc(a.note)}</p>` : ''}
@@ -324,6 +325,7 @@ export default async function docView({ params, args, live }) {
   };
   $('#annForm').onsubmit = (e) => { e.preventDefault(); addAnn('excerpt'); };
   $('#annNoteBtn').onclick = () => addAnn('note');
+  if ($('#annDocx')) $('#annDocx').onclick = () => { download(`/api/documents/${id}/notes.docx?style=${currentStyle()}`); toast('O ficheiro Word vai ser descarregado, com a citação do documento e as notas pela ordem do texto.'); };
   $$('[data-gopara]').forEach((b) => (b.onclick = () => setParaMode(true, +b.dataset.gopara)));
   if (paraMode) setParaMode(true);
   $$('[data-gopage]').forEach((b) => (b.onclick = () => showPage(+b.dataset.gopage)));

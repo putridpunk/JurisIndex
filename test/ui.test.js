@@ -764,3 +764,26 @@ test('interface: anotar por parágrafos guarda o excerto (ou só a frase selecio
   assert.equal(await page.locator('.para').count(), 0);
   await page.close();
 });
+
+test('interface: o painel avisa dos diplomas revogados ainda citados e a ficha tem a ligação para a base do tribunal e exporta as notas', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const d = await ingestTxt('Acórdão com processo e diploma', 'Supremo Tribunal de Justiça. Processo n.º 1234/19.4T8LSB.L1-2. Relator: Ana Costa. Nos termos do Decreto-Lei n.º 47344/1966, o arrendamento é regulado, bastante texto para o teste.');
+  await fetch(`${base}/api/documents/${d.id}`, { method: 'PUT', headers: hdr, body: JSON.stringify({ title: d.title, nature: 'Jurisprudência', keywords: [], tags: [] }) });
+  await fetch(base + '/api/diploma-checks', { method: 'PUT', headers: hdr, body: JSON.stringify({ key: 'decreto-lei:47344:1966', status: 'revogado' }) });
+  await fetch(`${base}/api/documents/${d.id}/annotations`, { method: 'POST', headers: hdr, body: JSON.stringify({ kind: 'excerpt', quote: 'o arrendamento é regulado', color: 'verde', note: 'Base legal' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  const note = page.locator('.notice.err', { hasText: 'revogado' });
+  await note.waitFor();
+  assert.match(await note.innerText(), /Decreto-Lei n\.º 47344\/1966/);
+  assert.deepEqual(await axeBad(page), []);
+  assert.match(await note.getByRole('link').first().getAttribute('href'), /^#\/doc\/\d+$/);
+  await page.goto(`${base}/#/doc/${d.id}`);
+  await page.waitForSelector('#annDocx');
+  const links = await page.locator('#meta a[href*="dgsi.pt"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+  assert.ok(links.includes('https://www.dgsi.pt/jstj.nsf?OpenDatabase'), 'abre a base do STJ');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#annDocx').click()]);
+  assert.match(dl.suggestedFilename(), /^Notas - .*\.docx$/);
+  await page.close();
+  await fetch(base + '/api/diploma-checks?key=decreto-lei:47344:1966', { method: 'DELETE' });
+});

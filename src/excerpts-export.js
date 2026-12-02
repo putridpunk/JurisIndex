@@ -43,3 +43,39 @@ export async function excerptsDocx(list, { style = 'np405', title = 'Excertos gu
   const footer = new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['Página ', PageNumber.CURRENT, ' de ', PageNumber.TOTAL_PAGES], font: 'Calibri', size: 18, color: '777777' })] })] });
   return Packer.toBuffer(new Document({ creator: 'JurisIndex', title, sections: [{ footers: { default: footer }, children: kids }] }));
 }
+
+/* ---------- as notas e os excertos de um só documento, pela ordem do texto ---------- */
+const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+/** Parágrafo (a partir de 1) onde está o início de um excerto, ou 0 se não se encontrar. */
+export function paragraphNumber(paragraphs, quote) {
+  const q = squash(quote).slice(0, 80);
+  return q ? paragraphs.findIndex((p) => p.includes(q)) + 1 : 0;
+}
+
+/**
+ * @param doc ficha do documento  @param anns anotações (`listAnnotations`)  @param paragraphs texto em parágrafos (documentos sem páginas)
+ * Ordena por página e, dentro dela, por parágrafo; cada excerto leva a categoria, o local, o texto e o comentário.
+ */
+export async function documentNotesDocx(doc, anns, paragraphs, { style = 'np405' } = {}) {
+  if (!STYLES[style]) style = 'np405';
+  const today = new Date().toISOString().slice(0, 10);
+  const items = anns.map((a) => ({ ...a, para: doc.paged ? 0 : paragraphNumber(paragraphs, a.quote) }))
+    .sort((a, b) => (a.page - b.page) || (a.para - b.para) || (a.id - b.id));
+  const where = (a) => [a.page ? `p. ${a.page}` : '', a.para ? `parágrafo ${a.para}` : ''].filter(Boolean).join(', ');
+  const kids = [
+    new Paragraph({ children: [new TextRun({ text: 'Notas e excertos', font: 'Calibri', bold: true, size: 40, color: '22324D' })], spacing: { after: 60 } }),
+    para(run(cite(asDoc(doc), style), { size: 22 }), { after: 60 }),
+    para(run(`${items.length} nota(s) e excerto(s) · estilo ${STYLES[style]} · ${pt(today)}`, { size: 20, color: '555555' }), { after: 220 }),
+  ];
+  for (const a of items) {
+    const cat = a.kind === 'excerpt' ? CATS[a.color || 'amarelo'] : 'Nota';
+    kids.push(para([run(cat, { bold: true, color: RGB[a.color || 'amarelo'] && a.kind === 'excerpt' ? RGB[a.color || 'amarelo'] : '444444', size: 21 }), ...(where(a) ? [run(` · ${where(a)}`, { size: 20, color: '555555' })] : [])], { after: 40 }));
+    if (a.kind === 'excerpt') kids.push(para(run(`«${a.quote}»`, { italics: true }), { after: 40, indent: 280 }));
+    if (a.note) kids.push(para([run(a.kind === 'excerpt' ? 'Comentário: ' : '', { bold: true, size: 21 }), run(a.note, { size: 21 })], { after: 180, indent: 280 }));
+    else kids.push(para(run(''), { after: 120 }));
+  }
+  if (!items.length) kids.push(para(run('Este documento ainda não tem notas nem excertos.', { italics: true })));
+  kids.push(para(run(NOTE, { italics: true, size: 18, color: '555555' }), { after: 0 }));
+  const footer = new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: ['Página ', PageNumber.CURRENT, ' de ', PageNumber.TOTAL_PAGES], font: 'Calibri', size: 18, color: '777777' })] })] });
+  return Packer.toBuffer(new Document({ creator: 'JurisIndex', title: `Notas: ${doc.title}`, sections: [{ footers: { default: footer }, children: kids }] }));
+}

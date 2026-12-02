@@ -99,3 +99,11 @@ export function ptError(e, fallback = 'Ocorreu um erro inesperado. Tente novamen
   const m = String(e?.message ?? '');
   return /[ãõçáéíóúâêô]|\b(não|ficheiro|pasta|cópia|biblioteca|documento|indique|escolha|erro|já|está|inválid\w*|demasiad\w*|endereço|página|tente|serviço|servico)\b/i.test(m) ? m : fallback;
 }
+
+/**
+ * O texto de um documento em parágrafos para anotar. Largam-se as linhas que são só números de página, marcas ou restos
+ * de digitalização (sem uma palavra de pelo menos 3 letras), que nos Word vindos de livros digitalizados são muitas.
+ */
+export function paragraphsOf(text) {
+  return String(text ?? '').split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => /\p{L}{3,}/u.test(s));
+}

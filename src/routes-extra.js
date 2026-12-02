@@ -18,10 +18,10 @@ import { incrementalBackup, restoreFromFolder, getAutoBackup, setAutoBackup, las
 import { watchStatus } from './watch.js';
 import { recentLogs, logFile } from './log.js';
 import { STYLES } from '../public/cite.js';
-import { ptError } from './util.js';
+import { ptError, paragraphsOf } from './util.js';
 import { mountExtra2 } from './routes-extra2.js';
 import { localUrl } from './ai.js';
-import { excerptsDocx } from './excerpts-export.js';
+import { excerptsDocx, documentNotesDocx } from './excerpts-export.js';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0'; } })();
 const flag = (k) => store.getSetting(k) === '1';
@@ -38,11 +38,24 @@ export function mountExtra(app, c) {
     needDoc(id);
     res.status(201).json({ id: tryMsg(() => store.addAnnotation(id, req.body)) });
   });
+  /** As notas e os excertos de um documento, pela ordem do texto, num ficheiro Word. */
+  app.get('/api/documents/:id/notes.docx', wrap(async (req, res) => {
+    const id = idParam(req);
+    needDoc(id);
+    const doc = store.getDocument(id);
+    const anns = store.listAnnotations(id);
+    if (!anns.length) throw httpErr(404, 'Este documento ainda não tem notas nem excertos.');
+    const paragraphs = doc.paged ? [] : paragraphsOf(store.getContent(id));
+    const style = STYLES[req.query.style] ? String(req.query.style) : 'np405';
+    const name = `Notas - ${doc.title}`.replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 100) + '.docx';
+    res.set({ 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-disposition': contentDisposition('attachment', name) })
+      .send(await documentNotesDocx({ ...doc, authors: doc.authors }, anns, paragraphs, { style }));
+  }));
   /** O texto guardado de um documento, parágrafo a parágrafo (para anotar passagens em Word e outros ficheiros sem páginas). */
   app.get('/api/documents/:id/paragraphs', (req, res) => {
     const id = idParam(req);
     needDoc(id);
-    const paragraphs = store.getContent(id).split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const paragraphs = paragraphsOf(store.getContent(id));
     res.json({ paragraphs: paragraphs.slice(0, 5000), more: Math.max(0, paragraphs.length - 5000) });
   });
   app.put('/api/annotations/:id', (req, res) => {

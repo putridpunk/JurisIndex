@@ -93,3 +93,19 @@ test('anexos de e-mail: lê ficheiros em base64 e ignora o corpo', () => {
   assert.equal(a[0].name, 'peça.pdf');
   assert.equal(a[0].buffer.toString(), '%PDF-1.4 teste');
 });
+
+test('ligações oficiais: o processo abre a base do tribunal certo (DGSI) e a pesquisa continua disponível', async () => {
+  const { courtBase } = await import('../public/official.js');
+  const r = { type: 'processo', key: 'p1', label: 'Processo n.º 123/19.4T8LSB.L1-2' };
+  const l = officialLinks(r, { tribunal: 'Tribunal da Relação de Lisboa' });
+  assert.equal(l.length, 2);
+  assert.equal(l[0].url, 'https://www.dgsi.pt/jtrl.nsf?OpenDatabase');
+  assert.match(l[0].label, /123\/19\.4T8LSB\.L1-2/);
+  assert.match(l[1].url, /site%3Adgsi\.pt/);
+  assert.equal(officialLinks(r).length, 1, 'sem tribunal só há a pesquisa');
+  assert.equal(courtBase('Supremo Tribunal de Justiça').url, 'https://www.dgsi.pt/jstj.nsf?OpenDatabase');
+  assert.equal(courtBase('Tribunal da Relação de Guimarães').url, 'https://www.dgsi.pt/jtrg.nsf?OpenDatabase');
+  assert.equal(courtBase('Tribunal Central Administrativo Norte').url, 'https://www.dgsi.pt/jtcn.nsf?OpenDatabase');
+  assert.match(courtBase('Tribunal Constitucional').url, /tribunalconstitucional\.pt/);
+  assert.equal(courtBase('Tribunal Judicial da Comarca de Faro'), null);
+});

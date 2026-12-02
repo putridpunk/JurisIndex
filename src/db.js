@@ -866,6 +866,7 @@ export function stats() {
     savedSearches: listSavedSearches().slice(0, 8),
     lastBackup: getSetting('lastBackup') || '',
     deadlinesDue: dueSoon(),
+    diplomaAlerts: diplomaAlerts(),
   };
 }
 
@@ -1087,7 +1088,20 @@ export function setDiplomaCheck(key, status, note = '') {
   db.prepare('INSERT INTO diploma_checks (key, status, note, checked_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET status=excluded.status, note=excluded.note, checked_at=excluded.checked_at')
     .run(key, status, String(note ?? '').trim().slice(0, 500), now());
 }
-export const deleteDiplomaCheck = (key) => Number(db.prepare('DELETE FROM diploma_checks WHERE key = ?').run(String(key)).changes);
+/**
+ * Avisos sobre os diplomas que o utilizador já confirmou à mão e que continuam citados na biblioteca:
+ * os confirmados há mais de `days` dias (convém voltar a confirmar) e os que registou como revogados.
+ */
+export function diplomaAlerts(days = 180) {
+  const cutoff = new Date(Date.now() - days * 864e5).toISOString();
+  const rows = db.prepare(
+    `SELECT k.key, k.status, k.checked_at AS checkedAt, max(r.label) AS label, count(DISTINCT r.doc_id) AS docs, min(r.doc_id) AS docId
+     FROM diploma_checks k JOIN refs r ON r.key = k.key AND r.kind = 'cite' JOIN documents d ON d.id = r.doc_id AND d.deleted_at = ''
+     GROUP BY k.key ORDER BY k.checked_at`).all();
+  const out = (x) => ({ key: x.key, label: x.label || x.key, status: x.status, checkedAt: x.checkedAt, docs: x.docs, docId: x.docId });
+  return { stale: rows.filter((x) => x.checkedAt < cutoff).map(out), revoked: rows.filter((x) => x.status === 'revogado').map(out) };
+}
+export const deleteDiplomaCheck =(key) => Number(db.prepare('DELETE FROM diploma_checks WHERE key = ?').run(String(key)).changes);
 
 /* ---------- duplicados e quase-duplicados ---------- */
 export function duplicates() {

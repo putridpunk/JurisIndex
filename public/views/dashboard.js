@@ -9,7 +9,8 @@ export default async function dashboard({ live }) {
   let upd = null;
   if (set.onlineUpdates && !sessionStorage.getItem('jx.updchk')) { sessionStorage.setItem('jx.updchk', '1'); upd = await api('/update/check').catch(() => null); }
   if (!live()) return;
-  const toReview = (f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
+  const dipList = (list) => list.slice(0, 3).map((x) => `<a href="#/doc/${x.docId}">${esc(x.label)}</a> (${plural(x.docs, 'documento', 'documentos')}${x.status === 'revogado' ? '' : ', confirmado a ' + esc(fmtDate(x.checkedAt.slice(0, 10)))})`).join('; ') + (list.length > 3 ? '…' : '.');
+  const toReview =(f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
   const backupOld = !s.lastBackup || Date.now() - new Date(s.lastBackup) > 30 * DAY;
   const integ = s.integrity;
   const notices = [
@@ -18,7 +19,9 @@ export default async function dashboard({ live }) {
     upd?.newer ? `<div class="notice info">Está disponível a versão <b>${esc(upd.latest)}</b> do JurisIndex. ${upd.pageUrl ? `<a href="${esc(upd.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a>` : ''}</div>` : '',
     s.total && backupOld ? `<div class="notice warn"><b>${s.lastBackup ? 'A última cópia de segurança tem mais de 30 dias.' : 'Ainda não fez nenhuma cópia de segurança.'}</b> Uma cópia protege a sua biblioteca se o computador avariar. <a class="btn sm" href="#/manutencao">Fazer cópia agora</a></div>` : '',
     toReview ? `<div class="notice info">Tem ${plural(toReview, 'documento', 'documentos')} marcados “Por rever”. <a class="btn sm" href="#/rever">Rever um a um</a></div>` : '',
-    s.unreadCount && !(set.unreadSnoozedAt && Date.now() - new Date(set.unreadSnoozedAt) < 7 * DAY) ? `<div class="notice info" id="unreadNote">Tem ${plural(s.unreadCount, 'documento', 'documentos')} que ainda não abriu. <a class="btn sm" href="#/library?unread=1&sort=added&order=asc">Ver quais</a> <button class="btn sm" type="button" id="unreadSnooze">Lembrar daqui a uma semana</button></div>` : '',
+    s.diplomaAlerts?.revoked.length ? `<div class="notice err"><b>${plural(s.diplomaAlerts.revoked.length, 'diploma que registou como revogado ainda é citado', 'diplomas que registou como revogados ainda são citados')} na biblioteca:</b> ${dipList(s.diplomaAlerts.revoked)} Confirme se os documentos não estão desatualizados.</div>` : '',
+    s.diplomaAlerts?.stale.filter((x) => x.status !== 'revogado').length ? `<div class="notice warn"><b>${plural(s.diplomaAlerts.stale.filter((x) => x.status !== 'revogado').length, 'diploma confirmado há mais de 6 meses', 'diplomas confirmados há mais de 6 meses')}:</b> ${dipList(s.diplomaAlerts.stale.filter((x) => x.status !== 'revogado'))} Volte a confirmar a vigência no site oficial e registe-a na ficha.</div>` : '',
+    s.unreadCount &&!(set.unreadSnoozedAt && Date.now() - new Date(set.unreadSnoozedAt) < 7 * DAY) ? `<div class="notice info" id="unreadNote">Tem ${plural(s.unreadCount, 'documento', 'documentos')} que ainda não abriu. <a class="btn sm" href="#/library?unread=1&sort=added&order=asc">Ver quais</a> <button class="btn sm" type="button" id="unreadSnooze">Lembrar daqui a uma semana</button></div>` : '',
     s.ocrActive ? `<div class="notice info">A ler o texto de ${plural(s.ocrActive, 'documento digitalizado', 'documentos digitalizados')} (OCR) em segundo plano. Pode continuar a trabalhar. <a href="#/library?ocr=needed">Ver</a></div>` : '',
     s.ocrNeeded ? `<div class="notice warn">${plural(s.ocrNeeded, 'documento não tem', 'documentos não têm')} texto pesquisável (digitalizados). <a class="btn sm" href="#/manutencao">Aplicar OCR</a> <a href="#/library?ocr=needed">Ver quais</a></div>` : '',
   ].join('');

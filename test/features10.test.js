@@ -253,3 +253,45 @@ test('parágrafos: o texto de um documento vem parágrafo a parágrafo', async (
   assert.equal(r.more, 0);
   assert.equal((await j('/api/documents/99999/paragraphs')).status, 404);
 });
+
+test('parágrafos: largam-se números de página e restos de digitalização', async () => {
+  const d = await ingest('ruido.txt', 'Texto limpo do primeiro parágrafo.\n\n561\n\n•\n\n,,_.\n\n1.\n\nSegundo parágrafo também limpo.', { title: 'Com ruído' });
+  assert.deepEqual((await j(`/api/documents/${d.id}/paragraphs`)).body.paragraphs, ['Texto limpo do primeiro parágrafo.', 'Segundo parágrafo também limpo.']);
+});
+
+test('notas de um documento em Word: pela ordem do texto, com a citação e o comentário', async () => {
+  const d = await ingest('notas.txt', 'Primeiro parágrafo sobre a mora.\n\nSegundo parágrafo sobre a resolução do contrato.\n\nTerceiro parágrafo sobre a indemnização.', { title: 'Estudo das notas', author: 'Rui Alves', nature: 'Artigo científico', date: '2018' });
+  const add = (body) => send('POST', `/api/documents/${d.id}/annotations`, body);
+  await add({ kind: 'excerpt', quote: 'Terceiro parágrafo sobre a indemnização.', color: 'azul', note: 'Citar na peça' });
+  await add({ kind: 'excerpt', quote: 'Primeiro parágrafo sobre a mora.', color: 'verde' });
+  await add({ kind: 'note', note: 'Lembrar de pedir o original' });
+  const r = await fetch(`${base}/api/documents/${d.id}/notes.docx?style=apa`);
+  assert.equal(r.status, 200);
+  const xml = await (await JSZip.loadAsync(Buffer.from(await r.arrayBuffer()))).file('word/document.xml').async('string');
+  assert.match(xml, /Alves, R\. \(2018\)/);
+  const at = (s) => xml.indexOf(s);
+  assert.ok(at('Lembrar de pedir') < at('Primeiro parágrafo') && at('Primeiro parágrafo') < at('Terceiro parágrafo'), 'a nota sem local vem primeiro, depois a ordem do texto');
+  assert.match(xml, /parágrafo 1/); assert.match(xml, /parágrafo 3/);
+  assert.match(xml, /Citar na peça/);
+  const vazio = await ingest('semnotas.txt', 'Documento sem qualquer nota guardada ainda.', { title: 'Sem notas' });
+  assert.equal((await j(`/api/documents/${vazio.id}/notes.docx`)).status, 404);
+});
+
+test('diplomas: avisa dos revogados que ainda são citados e dos confirmados há mais de 6 meses', async () => {
+  const d = await ingest('citacao.txt', 'Nos termos do Decreto-Lei n.º 47344/1966 e da Lei n.º 6/2006, o arrendamento urbano rege-se por regras próprias.', { title: 'Cita diplomas', nature: 'Parecer' });
+  const ext = (await j(`/api/documents/${d.id}/links`)).body.external;
+  assert.ok(ext.length >= 2, 'os diplomas são reconhecidos');
+  assert.deepEqual((await j('/api/stats')).body.diplomaAlerts, { stale: [], revoked: [] });
+  await send('PUT', '/api/diploma-checks', { key: ext[0].key, status: 'revogado', note: '' });
+  await send('PUT', '/api/diploma-checks', { key: ext[1].key, status: 'em vigor', note: '' });
+  let a = (await j('/api/stats')).body.diplomaAlerts;
+  assert.deepEqual(a.revoked.map((x) => x.key), [ext[0].key]);
+  assert.equal(a.revoked[0].docId, d.id);
+  assert.equal(a.stale.length, 0, 'confirmados agora não estão desatualizados');
+  store.db.prepare('UPDATE diploma_checks SET checked_at = ? WHERE key = ?').run(new Date(Date.now() - 200 * 864e5).toISOString(), ext[1].key);
+  a = (await j('/api/stats')).body.diplomaAlerts;
+  assert.deepEqual(a.stale.map((x) => x.key), [ext[1].key]);
+  // um documento enviado para a lixeira deixa de contar
+  await j('/api/documents/' + d.id, { method: 'DELETE' });
+  assert.deepEqual((await j('/api/stats')).body.diplomaAlerts, { stale: [], revoked: [] });
+});
