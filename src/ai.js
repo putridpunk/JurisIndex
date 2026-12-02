@@ -78,7 +78,11 @@ export async function askSources({ url, model, question, sources, fetchImpl = fe
   }, fetchImpl, timeoutMs);
   const answer = String(j.message?.content ?? '').trim();
   if (!answer) throw new Error('O assistente não devolveu resposta.');
-  return { answer, model, sources: sources.map((s, i) => ({ n: i + 1, docId: s.docId, title: s.title, page: s.page, text: s.text.slice(0, 300) })) };
+  // «as fontes não contêm…»: o modelo costuma citar todas na mesma; sem resposta não há o que citar
+  if (/(fontes|passagens)( fornecidas)? n[ãa]o (cont[êe]m|chegam|permitem|t[êe]m)|n[ãa]o (h[áa]|existem?|encontr\w+) (informa|refer[êe]ncias)|n[ãa]o [ée] poss[ií]vel responder|insuficientes? para responder/i.test(answer)) {
+    return { answer: answer.replace(/\s*(\[\d+\]\s*)+/g, ' ').replace(/\s+([.,;])/g, '$1').trim(), model, grounded: false, sources: [] };
+  }
+  return { answer, model, grounded: true, sources: sources.map((s, i) => ({ n: i + 1, docId: s.docId, title: s.title, page: s.page, text: s.text.slice(0, 300) })) };
 }
 
 export async function ask({ url, model, doc, pages, task, question, fetchImpl = fetch, timeoutMs = 240_000 }) {

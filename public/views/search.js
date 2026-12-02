@@ -61,22 +61,27 @@ export default async function searchView({ params, live }) {
   };
 }
 
+/** Abaixo desta proximidade nenhum resultado parece relevante (nas medições com o modelo bge-m3: texto do tema 0,59 a 0,72; assunto sem relação cerca de 0,39). */
+const WEAK_SCORE = 0.45;
+
 /** Resultados da pesquisa por significado: o documento e a passagem que mais se aproxima da pergunta. */
 function renderSense(r, err, params) {
   if (err) return `<div class="notice err">${esc(err)}</div>`;
   if (!r) return '<div class="card empty"><h2>Descreva o que procura</h2><p>Escreva uma frase ou uma ideia, por exemplo «cessação do contrato sem motivo válido». A aplicação procura as passagens com sentido parecido, mesmo que usem outras palavras.</p></div>';
   if (!r.results.length) return '<div class="card empty"><h2>Nada com sentido parecido</h2><p>O índice pode estar vazio. Crie-o em Manutenção, no assistente.</p></div>';
+  const weak = Math.max(...r.results.map((x) => x.score)) < WEAK_SCORE
+    ? `<div class="notice warn">Nenhum resultado parece muito próximo do que escreveu (a melhor proximidade é ${Math.round(Math.max(...r.results.map((x) => x.score)) * 100)}%). Os que se seguem são os menos distantes, não necessariamente relevantes. Experimente descrever a ideia de outra forma.</div>` : '';
   if (r.scope === 'excerpts') {
-    return `<div class="toolbar"><span>${plural(r.results.length, 'excerto', 'excertos')} de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
+    return weak + `<div class="toolbar"><span>${plural(r.results.length, 'excerto', 'excertos')} de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
       r.results.map((x) => `<article class="result excerpt">${catChip(x.color)}<blockquote>“${esc(short(x.quote, 400))}”</blockquote>
         <div class="r-meta"><a href="#/doc/${x.docId}${x.page ? '?' + qs({ page: x.page }) : ''}">${esc(x.title)}</a>${x.page ? `<span>· p. ${x.page}</span>` : ''}<span class="muted"> · proximidade ${Math.round(x.score * 100)}%</span></div></article>`).join('');
   }
   if (r.scope === 'clauses') {
-    return `<div class="toolbar"><span>${plural(r.results.length, 'cláusula', 'cláusulas')} de sentido parecido.</span></div>` +
+    return weak + `<div class="toolbar"><span>${plural(r.results.length, 'cláusula', 'cláusulas')} de sentido parecido.</span></div>` +
       r.results.map((c) => `<article class="result"><a class="r-title" href="#/clausulas?${qs({ q: c.title })}">${esc(c.title)}</a>
         <div class="r-meta">${c.category ? esc(c.category) + ' · ' : ''}<span class="muted">proximidade ${Math.round(c.score * 100)}%</span></div><p class="snip">${esc(short(c.body, 300))}</p></article>`).join('');
   }
-  return `<div class="toolbar"><span>${plural(r.results.length, 'documento', 'documentos')} com passagens de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
+  return weak + `<div class="toolbar"><span>${plural(r.results.length, 'documento', 'documentos')} com passagens de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +
     r.results.map((d) => `<article class="result">
       <a class="r-title" href="#/doc/${d.id}${d.page ? '?' + qs({ page: d.page }) : ''}">${esc(d.title)}</a>
       <div class="r-meta">${extBadge(d.ext)}${d.nature ? `<span class="chip nature">${esc(d.nature)}</span>` : ''}${[d.author, fmtDate(d.date)].filter(Boolean).map(esc).join(' · ')}<span class="muted"> · proximidade ${Math.round(d.score * 100)}%</span></div>

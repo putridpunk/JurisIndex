@@ -193,3 +193,13 @@ test('preparar audiência: PDF e Word com as categorias escolhidas; feriados par
   assert.equal(h['2026-12-25'], 'Natal'); assert.equal(h['2026-04-03'], 'Sexta-feira Santa');
   assert.equal((await j('/api/holidays?year=abc')).status, 400);
 });
+
+test('perguntar: se as fontes não chegam, a resposta não cita fontes que não usou', async () => {
+  const { askSources } = await import('../src/ai.js');
+  const fakeFetch = async () => ({ ok: true, json: async () => ({ message: { content: 'As fontes fornecidas não contêm informações sobre isso, por isso não é possível responder. [1][2][3]' } }) });
+  const r = await askSources({ url: 'http://127.0.0.1:11434', model: 'x', question: 'Qual é a capital?', sources: [{ docId: 1, title: 'A', page: 0, text: 'texto' }], fetchImpl: fakeFetch });
+  assert.equal(r.grounded, false);
+  assert.deepEqual(r.sources, []);
+  assert.doesNotMatch(r.answer, /\[\d+\]/);
+  assert.match(r.answer, /não contêm informações/);
+});

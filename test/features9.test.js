@@ -65,3 +65,22 @@ test('quase duplicado: avisa no carregamento e na ficha, sem confundir com cópi
   assert.deepEqual(e.near.filter((x) => x.id === da.id), []);
   assert.equal((await j('/api/documents/9999/near')).status, 404);
 });
+
+test('assinaturas: criam-se logo após guardar, as de versão antiga são refeitas e o aviso não depende de uma análise prévia', async () => {
+  const store = await import('../src/db.js');
+  const { scanLibrary, scan, SIG_V } = await import('../src/near.js');
+  const texto = Array.from({ length: 200 }, (_, i) => `sigpalavra${i}`).join(' ');
+  const a = await upload('sig1.txt', Buffer.from(texto));
+  const d = (await send('POST', '/api/documents', { uploadId: a.uploadId, ...a.suggestions, title: 'Assinatura um' })).body;
+  let row;
+  for (let i = 0; i < 40 && !row?.sig; i++) { row = store.db.prepare('SELECT sig FROM doc_sig WHERE doc_id = ?').get(d.id); if (!row?.sig) await new Promise((r) => setTimeout(r, 25)); }
+  assert.ok(row.sig.startsWith(SIG_V), 'a assinatura é guardada com a versão');
+  // uma assinatura sem versão (algoritmo antigo) é refeita na análise
+  store.db.prepare('UPDATE doc_sig SET sig = ? WHERE doc_id = ?').run('00'.repeat(256), d.id);
+  assert.equal(await scanLibrary(), true);
+  for (let i = 0; i < 100 && scan.running; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(store.db.prepare('SELECT sig FROM doc_sig WHERE doc_id = ?').get(d.id).sig.startsWith(SIG_V));
+  // um texto quase igual é avisado de imediato, sem ter corrido nenhuma análise
+  const b = await upload('sig2.txt', Buffer.from(texto + ' fim'));
+  assert.deepEqual(b.near.map((x) => x.id), [d.id]);
+});

@@ -19,7 +19,7 @@ import { parseReferenceText } from './refs.js';
 import { lastIntegrity } from './integrity.js';
 import { mountExtra } from './routes-extra.js';
 import { installLogging, log } from './log.js';
-import { nearToText, nearToDoc } from './near.js';
+import { nearToText, nearToDoc, queueSignature, startNearIndex } from './near.js';
 import fsSync from 'node:fs';
 
 const MAX_MB = Number(process.env.JURIS_MAX_MB || 100);
@@ -272,6 +272,7 @@ app.post(
       throw e;
     }
     if (wantOcr) enqueueOcr(id);
+    queueSignature(id);
     res.status(201).json(store.getDocument(id));
   }),
 );
@@ -636,6 +637,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   startWatcher(cleanMeta);
   startBackground();
   startAutoBackup();
+  startNearIndex();
   if (process.env.JURIS_AUTOEXIT === '1') {
     // aplicação instalada: fecha-se quando a página deixa de enviar sinais e não há trabalho em curso
     setInterval(() => {

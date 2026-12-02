@@ -8,6 +8,7 @@ import { validateFile, FileError } from './extract.js';
 import { extractPool } from './pool.js';
 import { suggestMetadata } from './suggest.js';
 import { enqueueOcr } from './jobs.js';
+import { queueSignature } from './near.js';
 
 export const sha256File = (p) =>
   new Promise((resolve, reject) => {
@@ -85,6 +86,7 @@ export async function importPath(filePath, fileName, rel, opts) {
       throw e;
     }
     if (wantOcr) enqueueOcr(id);
+    queueSignature(id);
     // anexos de e-mails: cada um passa a documento separado, com os mesmos critérios da importação
     let attached = 0;
     for (const a of x.attachments || []) {
