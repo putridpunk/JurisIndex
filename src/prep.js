@@ -25,6 +25,7 @@ export function buildPrep(id, { notes = false, cats } = {}) {
   };
 }
 const dline = (d, today) => `${pt(d.date)}  ·  ${d.title} (${d.kind}${d.docTitle ? ` · ${d.docTitle}` : ''})${d.date < today ? '  — EM ATRASO' : ''}`;
+const tline = (t) => `${pt(t.date)}  ·  ${t.kind}: ${t.title}${t.detail ? ` (${t.detail})` : ''}`;
 const dmeta = (d) => [d.nature, d.tribunal, d.date && pt(d.date)].filter(Boolean).join(' · ');
 const byCat = (p) => Object.keys(CATS).filter((c) => p.cats.includes(c)).map((c) => [c, p.excerpts.filter((e) => e.color === c)]).filter(([, xs]) => xs.length);
 
@@ -44,6 +45,11 @@ export function prepPdf(p) {
     h1('Prazos por cumprir');
     if (!p.open.length) none('Sem prazos por cumprir.');
     for (const d of p.open) para(dline(d, p.today), { bold: d.date < p.today, color: d.date < p.today ? '#9b1c1c' : '#000' });
+
+    h1('Cronologia do processo');
+    if (!p.timeline.length) none('Nenhum documento ou prazo com data.');
+    for (const t of p.timeline) { const late = t.date < p.today && t.detail === 'por cumprir'; para(tline(t), { bold: late, color: late ? '#9b1c1c' : '#000' }); }
+    if (p.undated) para(`${p.undated} documento(s) sem data não aparecem na cronologia.`, { italic: true, color: '#555', size: 9.5 });
 
     h1('Documentos mais recentes');
     if (!p.recent.length) none('A coleção não tem documentos.');
@@ -94,6 +100,9 @@ export async function prepDocx(p) {
     para(`Preparada em ${pt(p.today)} · ${p.docs.length} documento(s)`, { color: '555555', size: 20 }),
     head('Prazos por cumprir'),
     ...(p.open.length ? p.open.map((d) => para(dline(d, p.today), { bold: d.date < p.today, color: d.date < p.today ? '9B1C1C' : undefined })) : [none('Sem prazos por cumprir.')]),
+    head('Cronologia do processo'),
+    ...(p.timeline.length ? p.timeline.map((t) => { const late = t.date < p.today && t.detail === 'por cumprir'; return para(tline(t), { color: late ? '9B1C1C' : undefined, bold: late }); }) : [none('Nenhum documento ou prazo com data.')]),
+    ...(p.undated ? [para(`${p.undated} documento(s) sem data não aparecem na cronologia.`, { italics: true, color: '555555', size: 19 })] : []),
     head('Documentos mais recentes'),
     ...(p.recent.length ? p.recent.flatMap((d, i) => [para(`${i + 1}. ${d.title}`, { bold: true, after: 20 }), para(dmeta(d) || 'Sem mais dados.', { size: 20, color: '444444', indent: 280 })]) : [none('A coleção não tem documentos.')]),
     head('Passagens marcadas'),

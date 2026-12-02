@@ -38,7 +38,7 @@ export default async function searchView({ params, live }) {
         <div class="field"><label for="a_from">Período (ano ou data, ex.: 2019 ou 2019-05-30)</label><div class="grid2"><input id="a_from" name="from" aria-label="De" value="${esc(params.from || '')}" placeholder="De" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"><input name="to" aria-label="Até" value="${esc(params.to || '')}" placeholder="Até" pattern="\\d{4}(-\\d{2}(-\\d{2})?)?" title="AAAA, AAAA-MM ou AAAA-MM-DD"></div></div>
       </div><div class="actions" style="padding:0 18px 18px"><button class="btn primary">Pesquisar</button><a class="btn" href="#/search">Limpar critérios</a></div></details>
     </form>
-    <div id="results">${bySense ? renderSense(r, semErr, params) : newsBanner(params, '/search') + (r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>')}</div>`;
+    <div id="results">${bySense ? renderSense(r, semErr, params, sem.weak) : newsBanner(params, '/search') + (r ? renderResults(r, params) : '<div class="card empty"><h2>Pesquise na sua biblioteca</h2><p>Pode combinar vários critérios e filtros. Os resultados surgem ordenados por relevância e indicam a página onde o texto aparece.</p></div>')}</div>`;
   bindNewsBanner(params, '/search');
   bindListKeys({ hash: '#/search', rows: () => $$('#results article.result'), actions: { o: (r) => press(r, 'a.r-title, .r-meta a') } });
   $('#sf').onsubmit = (e) => {
@@ -61,15 +61,14 @@ export default async function searchView({ params, live }) {
   };
 }
 
-/** Abaixo desta proximidade nenhum resultado parece relevante (nas medições com o modelo bge-m3: texto do tema 0,59 a 0,72; assunto sem relação cerca de 0,39). */
-const WEAK_SCORE = 0.45;
-
-/** Resultados da pesquisa por significado: o documento e a passagem que mais se aproxima da pergunta. */
-function renderSense(r, err, params) {
+/** Resultados da pesquisa por significado: o documento e a passagem que mais se aproxima da pergunta.
+ *  `weakScore`: abaixo desta proximidade nenhum resultado parece relevante; é medido em Manutenção com o modelo de cada utilizador
+ *  (com o bge-m3: texto do tema 0,59 a 0,72; assunto sem relação cerca de 0,39). */
+function renderSense(r, err, params, weakScore = 0.45) {
   if (err) return `<div class="notice err">${esc(err)}</div>`;
   if (!r) return '<div class="card empty"><h2>Descreva o que procura</h2><p>Escreva uma frase ou uma ideia, por exemplo «cessação do contrato sem motivo válido». A aplicação procura as passagens com sentido parecido, mesmo que usem outras palavras.</p></div>';
   if (!r.results.length) return '<div class="card empty"><h2>Nada com sentido parecido</h2><p>O índice pode estar vazio. Crie-o em Manutenção, no assistente.</p></div>';
-  const weak = Math.max(...r.results.map((x) => x.score)) < WEAK_SCORE
+  const weak = Math.max(...r.results.map((x) => x.score)) < weakScore
     ? `<div class="notice warn">Nenhum resultado parece muito próximo do que escreveu (a melhor proximidade é ${Math.round(Math.max(...r.results.map((x) => x.score)) * 100)}%). Os que se seguem são os menos distantes, não necessariamente relevantes. Experimente descrever a ideia de outra forma.</div>` : '';
   if (r.scope === 'excerpts') {
     return weak + `<div class="toolbar"><span>${plural(r.results.length, 'excerto', 'excertos')} de sentido parecido. É uma aproximação: confirme sempre no texto.</span></div>` +

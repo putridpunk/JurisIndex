@@ -120,6 +120,50 @@ export function bindMetaFields(root, d) {
       }
       if (s.keywords?.length && (!onlyEmpty || !kw.get().length)) kw.set(s.keywords);
     },
+    /** Marca campos como «Sugerido pelo assistente — confirme» (a marca some quando o utilizador mexe no campo). */
+    mark(keys) {
+      for (const k of keys) {
+        const el = k === 'keywords' ? kwHost.closest('.field') : $(`[name=${k}]`, root)?.closest('.field');
+        if (!el || el.classList.contains('is-suggested')) continue;
+        el.classList.add('is-suggested');
+        $('label', el).insertAdjacentHTML('beforeend', '<span class="sugg" data-sugg>Sugerido pelo assistente — confirme</span>');
+        el.addEventListener('input', () => unmark(el), { once: true });
+      }
+    },
+    /** Preenche o que está vazio ou ainda é só uma sugestão; nunca substitui o que o utilizador escreveu ou confirmou. Devolve os campos preenchidos. */
+    fillSuggested(s) {
+      const done = [];
+      for (const k of ['title', 'author', 'nature', 'date', 'source', 'description']) {
+        const el = $(`[name=${k}]`, root);
+        if (!s[k] || el.value.trim() === s[k]) continue;
+        if (el.value.trim() && !el.closest('.field').classList.contains('is-suggested')) continue;
+        el.value = s[k]; done.push(k);
+      }
+      if (s.keywords?.length && (!kw.get().length || kwHost.closest('.field').classList.contains('is-suggested'))) { kw.set(s.keywords); done.push('keywords'); }
+      this.mark(done);
+      return done;
+    },
+  };
+}
+
+/** O botão «Sugerir com o assistente» só aparece se o assistente local estiver ligado e com modelo escolhido. */
+export const aiSuggestButton = (settings) => (settings?.aiEnabled && settings?.aiModel
+  ? '<button class="btn" type="button" data-aisug title="O assistente que corre neste computador lê o início do documento e propõe os campos. Nada sai do computador.">Sugerir com o assistente</button>' : '');
+
+/** Liga o botão acima ao formulário: pede a ficha ao assistente, preenche (com marca de sugestão) e diz o que ignorou. */
+export function bindAiSuggest(root, form, url) {
+  const b = $('[data-aisug]', root);
+  if (!b) return;
+  b.onclick = async () => {
+    const label = b.textContent;
+    b.disabled = true; b.textContent = 'O assistente está a ler… (pode demorar um minuto)';
+    try {
+      const r = await api(url, { method: 'POST' });
+      const done = form.fillSuggested(r.suggestions);
+      const ign = r.dropped.length ? ` Ignorou ${r.dropped.join(', ')}, por não constar do texto.` : '';
+      toast(done.length ? `O assistente propôs ${plural(done.length, 'campo', 'campos')}. Confirme antes de guardar.${ign}` : `O assistente não trouxe nada de novo.${ign}`, !done.length && !!ign);
+    } catch (e) { toast(e.message, true); }
+    b.disabled = false; b.textContent = label;
   };
 }
 

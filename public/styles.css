@@ -465,6 +465,12 @@ html[data-theme='contrast'] .chip.tag[class*=c-] { background: #000; color: #7fe
 .dectable td, .dectable th { vertical-align: top; }
 .dectable .grounds { max-width: 46ch; white-space: pre-wrap; }
 .dectable th[scope=row] { text-align: left; min-width: 200px; font-weight: 600; }
+.decside { table-layout: fixed; width: 100%; }
+.decside thead th { text-align: left; vertical-align: top; }
+.decside th[scope=row] { width: 11rem; min-width: 0; }
+.decside .grounds { max-width: none; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li { margin: 2px 0; }
 .tl { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 3px solid var(--line); display: grid; gap: 14px; }
 .tl-year { font: 700 1.2rem var(--serif); color: var(--title); margin-top: 8px; }
 .tl-item { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: start; position: relative; }
@@ -650,6 +656,9 @@ table.cal li { margin: 2px 0; }
 .audlist li { margin: 6px 0; }
 .audlist li.late { color: var(--danger); font-weight: 600; }
 .badge-late { font-weight: 700; font-size: .85rem; }
+.audtl { list-style: none; padding-left: 0; border-left: 3px solid var(--line); margin-left: 6px; }
+.audtl li { padding-left: 14px; }
+.audtl li.audtoday { margin: 10px 0; padding: 2px 0 2px 11px; border-left: 3px solid var(--link); margin-left: -3px; font-weight: 700; color: var(--link); }
 .audq { margin: 8px 0 14px; }
 .audq footer { font-size: .9rem; margin-top: 6px; }
 .printonly { display: none; }

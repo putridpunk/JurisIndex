@@ -56,12 +56,47 @@ function pendingItems(model) {
   return itemRows().filter((o) => { const h = have.get(o.kind + ':' + o.id); return !h || h.text_hash !== o.hash || h.model !== model; });
 }
 
+/* ---------- limiar de «nada relevante», medido com o modelo e a biblioteca de cada utilizador ---------- */
+export const DEFAULT_WEAK = 0.45;
+/** Assuntos sem relação com o direito: a proximidade que um modelo lhes encontra na biblioteca é o «ruído de fundo» a partir do qual um resultado começa a valer. */
+const PROBES = [
+  'receitas de cozinha tradicional', 'resultado do jogo de futebol de ontem', 'previsão do tempo para o fim de semana', 'como instalar uma placa gráfica num computador',
+  'viagem de férias para a praia no verão', 'cuidados a ter com um gato doméstico', 'concerto de música clássica com orquestra', 'rega e poda das plantas do jardim',
+];
+const MARGIN = 0.06, MIN_WEAK = 0.3, MAX_WEAK = 0.7, MIN_CHUNKS = 30;
+
+const readWeak = (model) => {
+  try { const w = JSON.parse(store.getSetting('semWeak') || 'null'); return w && w.model === model && Number.isFinite(w.weak) ? w : null; } catch { return null; }
+};
+/** O limiar a usar com este modelo: o medido (se existir) ou o valor por omissão. */
+export const weakScore = (model) => readWeak(model)?.weak ?? DEFAULT_WEAK;
+
+/** Mede a proximidade máxima de assuntos sem relação com a biblioteca e guarda o limiar (média + margem). Devolve null se o índice for pequeno demais. */
+export async function calibrate({ url, model, fetchImpl = fetch }) {
+  const rows = load().filter((c) => c.v.length);
+  if (rows.length < MIN_CHUNKS) return null;
+  const vecs = await embed({ url, model, input: PROBES, fetchImpl });
+  const maxes = vecs.map((v) => {
+    const q = unit(v);
+    let best = -1;
+    for (const c of rows) if (c.v.length === q.length) { const s = dot(q, c.v); if (s > best) best = s; }
+    return best;
+  }).filter((s) => s > -1);
+  if (maxes.length < 4) return null;
+  const mean = maxes.reduce((a, b) => a + b, 0) / maxes.length;
+  const weak = Math.round(Math.min(MAX_WEAK, Math.max(MIN_WEAK, mean + MARGIN)) * 100) / 100;
+  const out = { model, weak, noise: Math.round(mean * 100) / 100, chunks: rows.length, at: new Date().toISOString() };
+  store.setSetting('semWeak', JSON.stringify(out));
+  return out;
+}
+
 export function status(model) {
   const eligible = store.db.prepare("SELECT count(*) AS n FROM documents WHERE deleted_at = '' AND text_len >= 50").get().n;
   const indexed = store.db.prepare(
     "SELECT count(*) AS n FROM emb_docs e JOIN documents d ON d.id = e.doc_id WHERE d.deleted_at = '' AND e.model = ? AND e.text_hash = d.text_hash").get(model || '').n;
   const chunks = store.db.prepare('SELECT count(*) AS n FROM embeddings').get().n;
-  return { eligible, indexed, chunks, pendingItems: pendingItems(model || '').length, job: { ...job } };
+  const w = readWeak(model || '');
+  return { eligible, indexed, chunks, pendingItems: pendingItems(model || '').length, weak: w?.weak ?? DEFAULT_WEAK, weakCalibrated: !!w, noise: w?.noise ?? null, job: { ...job } };
 }
 
 /** Cria (ou atualiza) o índice dos documentos, excertos e cláusulas novos ou alterados. Corre em segundo plano; devolve false se já estiver a correr. */
@@ -104,6 +139,8 @@ export function indexLibrary({ url, model, fetchImpl = fetch }) {
         job.done += part.length;
         await new Promise((res) => setImmediate(res));
       }
+      // com o índice pronto, mede o «ruído de fundo» deste modelo para saber quando um resultado já não é relevante
+      try { await calibrate({ url, model, fetchImpl }); } catch { /* sem calibração fica o valor por omissão */ }
     } catch (e) { job.error = e.message; }
     job.running = false;
   })();

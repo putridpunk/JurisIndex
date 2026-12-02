@@ -46,6 +46,7 @@ export default async function maintenance({ live }) {
         </form>
         ${watch.lastRun ? `<p class="hint">Última importação: ${esc(fmtDateTime(watch.lastRun.at))} — ${plural(watch.lastRun.imported, 'importado', 'importados')}${watch.lastRun.duplicates ? `, ${plural(watch.lastRun.duplicates, 'duplicado', 'duplicados')}` : ''}${watch.lastRun.errors ? `, ${plural(watch.lastRun.errors, 'erro', 'erros')}` : ''}.</p>` : ''}
         ${watch.recent.length ? `<details><summary>Atividade recente</summary><ul class="activity">${watch.recent.map((r) => `<li><b>${esc(r.status)}</b> — ${r.docId ? `<a href="#/doc/${r.docId}">` : ''}${esc(r.path)}${r.docId ? '</a>' : ''}${r.note ? ` (${esc(r.note)})` : ''}</li>`).join('')}</ul></details>` : ''}
+        ${watch.recent.some((r) => /^quase duplicado/.test(r.note || '')) ? '<p class="hint">Os documentos quase iguais a outros ficam com a etiqueta «Quase duplicado».</p>' : ''}
       </section>
 
       <section class="card"><h2>Documentos digitalizados (OCR)</h2>
@@ -100,6 +101,11 @@ export default async function maintenance({ live }) {
         <label class="check"><input type="checkbox" id="onlineUpdates" ${settings.onlineUpdates ? 'checked' : ''}> Permitir a verificação de novas versões</label>
         <div class="actions" style="margin-top:8px"><button class="btn" id="bUpd" ${settings.onlineUpdates ? '' : 'disabled'}>Procurar atualização</button></div><div id="updOut" aria-live="polite" style="margin-top:10px"></div>
         <p class="hint" style="margin-top:14px">Nos documentos, os diplomas citados têm ligações para o Diário da República e para o EUR-Lex. A aplicação <b>não</b> verifica sozinha se um diploma foi revogado: confirme sempre no site oficial.</p></section>
+
+      <section class="card"><h2>Reler os dados dos documentos</h2>
+        <p>Os documentos guardados antes das últimas melhorias podem ter o <b>autor</b> ou a <b>data</b> errados (por exemplo, o nome de quem guardou o ficheiro como autor, ou a data de criação do ficheiro como data de publicação). Esta ferramenta volta a ler cada documento e <b>propõe</b> correções. Nada muda sem escolher, e o que editou à mão nunca é substituído. Também preenche «Guardado por» e «Ficheiro criado em», que aparecem nos detalhes adicionais.</p>
+        <div class="actions"><button class="btn" id="bRescan">Procurar correções</button></div>
+        <div id="rescanOut" aria-live="polite" style="margin-top:12px"></div></section>
 
       <section class="card"><h2>Ferramentas</h2>
         <p><b>Reanalisar PDF antigos.</b> Lê outra vez o texto dos PDF: recupera os números de página de versões anteriores e passa a ler as páginas em colunas pela ordem certa. Os documentos lidos por OCR não são alterados.</p>
@@ -183,14 +189,62 @@ export default async function maintenance({ live }) {
       const j = s.job;
       box.innerHTML = `<div class="notice info"><b>Pesquisa por significado:</b> ${plural(s.indexed, 'documento indexado', 'documentos indexados')} em ${s.eligible}${j.running ? ` · a processar ${j.done} de ${j.total}…` : ''}
         ${j.error ? `<br><span class="err-text">${esc(j.error)}</span>` : ''}
-        <div class="actions" style="margin-top:8px"><button class="btn sm" id="semGo" ${j.running || (s.indexed >= s.eligible && !s.pendingItems) ? 'disabled' : ''}>${s.indexed ? 'Atualizar o índice' : 'Criar o índice'}</button></div>
+        <br>Relevância mínima: <b>${Math.round(s.weak * 100)}%</b> ${s.weakCalibrated ? `(medida com este modelo; o «ruído» de assuntos sem relação é cerca de ${Math.round(s.noise * 100)}%)` : '(valor por omissão; é medido sozinho quando o índice fica pronto)'}. Abaixo disto, a pesquisa avisa que nada parece relevante.
+        <div class="actions" style="margin-top:8px"><button class="btn sm" id="semGo" ${j.running || (s.indexed >= s.eligible && !s.pendingItems) ? 'disabled' : ''}>${s.indexed ? 'Atualizar o índice' : 'Criar o índice'}</button><button class="btn sm" id="semCal" ${j.running || !s.chunks ? 'disabled' : ''}>Medir a relevância outra vez</button></div>
         <p class="hint">O índice cria-se neste computador e pode demorar alguns minutos em bibliotecas grandes. Pode continuar a usar a aplicação.</p></div>`;
       const go = $('#semGo');
       if (go) go.onclick = async () => { try { await api('/semantic/index', jsonOpts('POST', {})); } catch (e) { toast(e.message, true); } semShow(); };
+      const cal = $('#semCal');
+      if (cal) cal.onclick = async () => { cal.disabled = true; cal.textContent = 'A medir…'; try { const r = await api('/semantic/calibrate', jsonOpts('POST', {})); toast(`Relevância mínima: ${Math.round(r.weak * 100)}%.`); } catch (e) { toast(e.message, true); } semShow(); };
       if (j.running) semTimer = setTimeout(semShow, 1500);
     } catch { box.innerHTML = ''; }
   }
   semShow();
+
+  // reler os dados dos documentos: a leitura corre no servidor; aqui mostra-se o progresso e as correções propostas
+  let rsTimer = 0;
+  async function rescanShow() {
+    clearTimeout(rsTimer);
+    const out = $('#rescanOut');
+    if (!out || !live()) return;
+    let s;
+    try { s = await api('/maintenance/rescan'); } catch { return; }
+    if (s.running) {
+      out.innerHTML = `<span class="spin"></span> A ler os documentos… ${s.done} de ${s.total}`;
+      rsTimer = setTimeout(rescanShow, 1000);
+      return;
+    }
+    $('#bRescan').disabled = false;
+    if (s.error) { out.innerHTML = `<div class="notice err">${esc(s.error)}</div>`; return; }
+    if (!s.total) { out.innerHTML = ''; return; }
+    if (!s.items.length) { out.innerHTML = '<div class="notice ok"><b>Tudo em ordem.</b> Nenhum documento precisa de correções.</div>'; return; }
+    const rows = s.items.flatMap((it) => it.changes.map((c) => ({ it, c })));
+    const infoOnly = s.items.filter((it) => !it.changes.length).length;
+    out.innerHTML = `<div class="notice info"><b>${plural(rows.length, 'correção proposta', 'correções propostas')}</b> em ${plural(s.withChanges, 'documento', 'documentos')}.${infoOnly ? ` Mais ${plural(infoOnly, 'documento recebe', 'documentos recebem')} só «Guardado por» e a data de criação do ficheiro.` : ''} Desmarque o que não quer mudar.</div>
+      ${rows.length ? `<div class="tablewrap" style="max-height:360px;overflow:auto"><table class="docs"><thead><tr><th class="cb"><label class="sr" for="rsAll">Selecionar todas</label><input type="checkbox" id="rsAll" checked></th><th scope="col">Documento</th><th scope="col">Campo</th><th scope="col">Agora</th><th scope="col">Passa a</th></tr></thead><tbody>
+        ${rows.map(({ it, c }) => `<tr><td class="cb"><label class="sr" for="rs${it.id}${c.field}">Corrigir ${esc(c.label)} de ${esc(it.title)}</label><input type="checkbox" id="rs${it.id}${c.field}" data-rs="${it.id}:${c.field}" checked></td>
+          <td><a href="#/doc/${it.id}">${esc(it.title)}</a></td><td>${esc(c.label)}</td><td>${c.antes ? esc(c.antes) : '<span class="muted">vazio</span>'}</td><td>${c.depois ? `<b>${esc(c.depois)}</b>` : '<span class="muted">fica vazio</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${s.more ? `<p class="hint">Mostram-se as primeiras ${s.items.length}; as restantes ${s.more} ficam para a próxima leitura.</p>` : ''}
+      <div class="actions" style="margin-top:10px"><button class="btn primary" id="rsGo">Aplicar as correções escolhidas</button></div>`;
+    const all = $('#rsAll');
+    if (all) all.onchange = (e) => $$('[data-rs]', out).forEach((c) => (c.checked = e.target.checked));
+    $('#rsGo').onclick = async () => {
+      const chosen = $$('[data-rs]:checked', out).map((c) => c.dataset.rs.split(':'));
+      const items = s.items.map((it) => ({ id: it.id, fields: chosen.filter(([id]) => +id === it.id).map(([, f]) => f) }));
+      $('#rsGo').disabled = true;
+      try {
+        const r = await api('/maintenance/rescan/apply', jsonOpts('POST', { items }));
+        toast(`${plural(r.updated, 'documento atualizado', 'documentos atualizados')}.`);
+        out.innerHTML = `<div class="notice ok"><b>${plural(r.updated, 'documento atualizado', 'documentos atualizados')}.</b> As alterações ficam no histórico de cada ficha, marcadas «(releitura)».</div>`;
+      } catch (e) { toast(e.message, true); $('#rsGo').disabled = false; }
+    };
+  }
+  $('#bRescan').onclick = async () => {
+    $('#bRescan').disabled = true;
+    try { await api('/maintenance/rescan', jsonOpts('POST', {})); } catch (e) { toast(e.message, true); $('#bRescan').disabled = false; return; }
+    rescanShow();
+  };
+  rescanShow();
   $('#aiTest').onclick = async () => {
     const out = $('#aiOutM');
     out.innerHTML = '<span class="spin"></span> A testar…';

@@ -7,9 +7,11 @@ import { FILES_DIR, TMP_DIR } from './db.js';
 import { FileError } from './extract.js';
 import { countDeadline, holidays } from './prazos.js';
 import { compareTexts } from './diff.js';
-import { ask, askSources, listModels, DEFAULT_URL } from './ai.js';
+import { ask, askSources, suggestMeta, listModels, DEFAULT_URL } from './ai.js';
+import { NATURES } from './suggest.js';
+import { startRescan, rescanState, applyRescan } from './rescan.js';
 import { checkUpdate, downloadInstaller } from './update.js';
-import { status as semStatus, indexLibrary, search as semSearch, searchItems as semItems, passages as semPassages } from './semantic.js';
+import { status as semStatus, indexLibrary, search as semSearch, searchItems as semItems, passages as semPassages, calibrate as semCalibrate } from './semantic.js';
 import { annotatePdf } from './annotpdf.js';
 import { buildSummary, summaryPdf, summaryDocx, templateDocx } from './summary.js';
 import { buildPrep, prepPdf, prepDocx } from './prep.js';
@@ -198,6 +200,15 @@ export function mountExtra2(app, c) {
     }).send(docx ? await prepDocx(p) : await prepPdf(p));
   }));
 
+  /* ---------- reler os dados dos documentos já guardados ---------- */
+  app.post('/api/maintenance/rescan', requireLocal, (req, res) => res.json({ started: startRescan() }));
+  app.get('/api/maintenance/rescan', (req, res) => res.json(rescanState()));
+  app.post('/api/maintenance/rescan/apply', requireLocal, (req, res) => {
+    const chosen = Array.isArray(req.body?.items) ? req.body.items.slice(0, 5000) : [];
+    if (!chosen.length) throw httpErr(400, 'Escolha pelo menos uma correção.');
+    res.json(tryMsg(() => applyRescan(chosen)));
+  });
+
   /* ---------- documentos quase iguais ---------- */
   app.post('/api/duplicates/near/scan', requireLocal, wrap(async (req, res) => res.json({ started: await scanLibrary() })));
   app.get('/api/duplicates/near', (req, res) => res.json({ scan: { ...nearScan }, pairs: nearPairs() }));
@@ -219,6 +230,15 @@ export function mountExtra2(app, c) {
     res.json(importDecisions(items, { overwrite: !!req.body?.overwrite }));
   });
   app.get('/api/decisions', (req, res) => res.json(store.listDecisions({ q: String(req.query.q ?? '').slice(0, 200), outcome: String(req.query.outcome ?? ''), tribunal: String(req.query.tribunal ?? ''), collection: req.query.collection })));
+  /** Duas decisões lado a lado: as fichas e as normas em comum. */
+  app.get('/api/decisions/compare', (req, res) => {
+    const a = Number(req.query.a), b = Number(req.query.b);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1) throw httpErr(400, 'Escolha duas decisões.');
+    if (a === b) throw httpErr(400, 'Escolha duas decisões diferentes.');
+    const r = store.compareDecisions(a, b);
+    if (!r) throw httpErr(404, 'Documento não encontrado.');
+    res.json(r);
+  });
   app.get('/api/decisions.csv', (req, res) => {
     const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
     const rows = store.listDecisions({ q: String(req.query.q ?? '').slice(0, 200), outcome: String(req.query.outcome ?? ''), tribunal: String(req.query.tribunal ?? ''), collection: req.query.collection });
@@ -278,6 +298,25 @@ export function mountExtra2(app, c) {
     } catch (e) { throw httpErr(422, ptError(e, 'O assistente não conseguiu responder.')); }
   }));
 
+  /** Ficha sugerida pelo assistente local. Só devolve o que o próprio texto confirma e diz o que ignorou; quem decide é o utilizador. */
+  const aiOn = () => { if (!flag('aiEnabled')) throw httpErr(403, 'O assistente está desativado. Pode ativá-lo em Manutenção.'); };
+  const aiMeta = async (text, fileName) => {
+    try { return await suggestMeta({ url: store.getSetting('aiUrl') || DEFAULT_URL, model: store.getSetting('aiModel') || '', text, fileName, natures: NATURES }); } catch (e) { throw httpErr(422, ptError(e, 'O assistente não conseguiu sugerir a ficha.')); }
+  };
+  app.post('/api/documents/:id/ai-suggest', wrap(async (req, res) => {
+    aiOn();
+    const id = idParam(req);
+    const row = docOr404(id);
+    res.json(await aiMeta(store.getContent(id), row.file_name));
+  }));
+  app.post('/api/uploads/:id/ai-suggest', wrap(async (req, res) => {
+    aiOn();
+    if (!/^[a-f0-9]{32}$/.test(req.params.id)) throw httpErr(400, 'Identificador de carregamento inválido.');
+    let meta;
+    try { meta = JSON.parse(await fs.readFile(path.join(TMP_DIR, req.params.id) + '.json', 'utf8')); } catch { throw httpErr(404, 'O carregamento já não está disponível.'); }
+    res.json(await aiMeta((meta.pages || []).join('\n\n'), meta.fileName));
+  }));
+
   /* ---------- pesquisa por significado (opcional, com o Ollama deste computador) ---------- */
   const semCfg = () => ({ url: store.getSetting('aiUrl') || DEFAULT_URL, model: store.getSetting('aiEmbedModel') || '' });
   const semOn = () => flag('aiEnabled') && !!semCfg().model;
@@ -289,6 +328,14 @@ export function mountExtra2(app, c) {
     if (!semOn()) throw httpErr(403, 'Ative o assistente e escolha o modelo da pesquisa por significado em Manutenção.');
     res.json({ started: indexLibrary(semCfg()) });
   });
+  /** Volta a medir o limiar de «nada relevante» com o modelo e o índice atuais. */
+  app.post('/api/semantic/calibrate', requireLocal, wrap(async (req, res) => {
+    if (!semOn()) throw httpErr(403, 'Ative o assistente e escolha o modelo da pesquisa por significado em Manutenção.');
+    let r;
+    try { r = await semCalibrate(semCfg()); } catch (e) { throw httpErr(422, ptError(e, 'Não foi possível medir a relevância.')); }
+    if (!r) throw httpErr(400, 'O índice ainda é pequeno demais para medir a relevância. Crie-o primeiro, com mais documentos.');
+    res.json(r);
+  }));
   app.get('/api/semantic/search', wrap(async (req, res) => {
     if (!semOn()) throw httpErr(403, 'A pesquisa por significado está desligada. Pode ativá-la em Manutenção.');
     const q = String(req.query.q ?? '').trim();

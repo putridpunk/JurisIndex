@@ -610,3 +610,112 @@ test('interface: «quase duplicado» abre um balão explicativo ao passar o rato
   assert.match(await page.locator('details.more').innerText(), /Ficheiro criado em/);
   await page.close();
 });
+
+const axeBad = async (page) => {
+  await settled(page);
+  await page.addScriptTag({ content: axeSource });
+  const res = await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }));
+  return res.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+};
+
+test('interface: duas decisões marcadas na tabela vêm lado a lado, com as normas em comum', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const a = await ingestTxt('Decisão lado a lado A', 'Acórdão A sobre a resolução do contrato por falta de pagamento da renda, com texto suficiente.');
+  const b = await ingestTxt('Decisão lado a lado B', 'Acórdão B sobre o despejo por mora no pagamento da renda, com texto suficiente.');
+  await fetch(`${base}/api/documents/${a.id}/decision`, { method: 'PUT', headers: hdr, body: JSON.stringify({ question: 'Há resolução?', outcome: 'Procedente', grounds: 'Mora superior a dois meses.', norms: 'art. 1083.º CC; art. 1084.º CC' }) });
+  await fetch(`${base}/api/documents/${b.id}/decision`, { method: 'PUT', headers: hdr, body: JSON.stringify({ question: 'Há despejo?', outcome: 'Improcedente', grounds: 'Pagamento feito a tempo.', norms: 'art. 1083.º CC' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/decisoes`);
+  await page.waitForSelector('.dectable');
+  assert.equal(await page.locator('#decCompare').isDisabled(), true);
+  await page.locator(`[data-pick="${a.id}"]`).check();
+  assert.equal(await page.locator('#decCompare').isDisabled(), true, 'uma só não chega');
+  await page.locator(`[data-pick="${b.id}"]`).check();
+  assert.equal(await page.locator('#decCompare').isDisabled(), false);
+  await page.locator('#decCompare').click();
+  await page.waitForSelector('.decside');
+  const t = await page.locator('#view').innerText();
+  assert.match(t, /Sentido diferente/);
+  assert.match(t, /Há resolução\?/); assert.match(t, /Há despejo\?/);
+  assert.match(t, /Normas em comum:\s*art\. 1083\.º CC/);
+  assert.equal(await page.locator('.decside .chip', { hasText: 'em comum' }).count(), 2);
+  assert.deepEqual(await axeBad(page), []);
+  await page.locator('#decSwap').click();
+  await page.waitForFunction((id) => document.querySelector('.decside thead th:nth-child(2)')?.textContent.includes('Decisão lado a lado B'), a.id);
+  await page.close();
+});
+
+test('interface: a cronologia aparece na preparação da audiência, com a marca de hoje', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const d = await ingestTxt('Peça com data para a cronologia', 'Texto da peça processual com data conhecida, bastante longo para o teste da cronologia do processo.');
+  await fetch(`${base}/api/documents/${d.id}`, { method: 'PUT', headers: hdr, body: JSON.stringify({ title: d.title, date: '2020-02-03', keywords: [], tags: [] }) });
+  const col = (await (await fetch(base + '/api/collections', { method: 'POST', headers: hdr, body: JSON.stringify({ name: 'Processo da cronologia UI' }) })).json()).id;
+  await fetch(`${base}/api/collections/${col}/docs`, { method: 'POST', headers: hdr, body: JSON.stringify({ ids: [d.id] }) });
+  await fetch(base + '/api/deadlines', { method: 'POST', headers: hdr, body: JSON.stringify({ title: 'Prazo futuro da cronologia', date: '2099-01-02', kind: 'prazo', collectionId: col }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/audiencia?collection=${col}`);
+  await page.waitForSelector('.audtl');
+  const items = await page.locator('.audtl li').allInnerTexts();
+  assert.equal(items.length, 3);
+  assert.match(items[0], /3 fev\. 2020.*Documento/);
+  assert.match(items[1], /^Hoje,/);
+  assert.match(items[2], /2 jan\. 2099.*Prazo futuro/);
+  assert.deepEqual(await axeBad(page), []);
+  await page.close();
+});
+
+test('interface: o painel lembra os documentos por ler e «Ver quais» abre a lista filtrada; o lembrete adia-se', { skip, timeout: 90000 }, async () => {
+  const store = await import('../src/db.js');
+  const d = await ingestTxt('Documento por ler há dias', 'Texto de um documento que ninguém abriu desde que foi adicionado, bastante longo para o teste.');
+  store.db.prepare('UPDATE documents SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 6 * 864e5).toISOString(), d.id);
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  const note = page.locator('#unreadNote');
+  await note.waitFor();
+  assert.match(await note.innerText(), /ainda não abriu/);
+  assert.deepEqual(await axeBad(page), []);
+  await note.getByRole('link', { name: 'Ver quais' }).click();
+  await page.waitForSelector('#unreadOnly');
+  assert.equal(await page.locator('#unreadOnly').isChecked(), true);
+  assert.match(await page.locator('#view').innerText(), /Documento por ler há dias/);
+  await page.goto(`${base}/#/`);
+  await page.locator('#unreadSnooze').click();
+  await page.waitForFunction(() => !document.querySelector('#unreadNote'));
+  await page.close();
+});
+
+test('interface: Manutenção tem a releitura dos dados e o botão «Exportar para Word» está nos excertos', { skip, timeout: 90000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/manutencao`);
+  await page.locator('#bRescan').waitFor();
+  await page.locator('#bRescan').click();
+  await page.waitForFunction(() => /Tudo em ordem|correç/.test(document.querySelector('#rescanOut')?.textContent || ''), null, { timeout: 30000 });
+  assert.deepEqual(await axeBad(page), []);
+  await page.goto(`${base}/#/excertos`);
+  await page.locator('#exDocx').waitFor();
+  assert.match(await page.locator('#exDocx').innerText(), /Exportar para Word/);
+  await page.close();
+});
+
+test('interface: «Sugerir com o assistente» só aparece com o assistente ligado e mostra o erro se ele não responder', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const set = (o) => fetch(base + '/api/settings', { method: 'PUT', headers: hdr, body: JSON.stringify(o) });
+  const d = await ingestTxt('Documento para o assistente', 'Texto de um documento para experimentar a sugestão com o assistente, bastante longo para o teste.');
+  try {
+    await set({ aiEnabled: false, aiModel: '' });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/#/doc/${d.id}`);
+    await page.locator('#bEdit, [data-edit], button:has-text("Editar")').first().click();
+    await page.waitForSelector('#bSug');
+    assert.equal(await page.locator('[data-aisug]').count(), 0, 'desligado: não há botão');
+    await page.close();
+    await set({ aiEnabled: true, aiUrl: 'http://127.0.0.1:9', aiModel: 'modelo-qualquer' });
+    const p2 = await ctx.newPage();
+    await p2.goto(`${base}/#/doc/${d.id}`);
+    await p2.locator('#bEdit, [data-edit], button:has-text("Editar")').first().click();
+    await p2.waitForSelector('[data-aisug]');
+    await p2.locator('[data-aisug]').click();
+    await p2.locator('.toast, [role=status]').filter({ hasText: /assistente/i }).first().waitFor({ timeout: 20000 });
+    await p2.close();
+  } finally { await set({ aiEnabled: false, aiModel: '', aiUrl: '' }); }
+});

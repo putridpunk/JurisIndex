@@ -65,7 +65,7 @@ async function processFile(file, cfg) {
   const rel = path.relative(cfg.folder, file).split(path.sep).join('/');
   const r = await importPath(file, path.basename(file), rel, { copy: true, folderCategory: cfg.folderCategory, tag: cfg.tag, ocr: cfg.ocr, cleanMeta: metaCleaner });
   const status = r.status === 'imported' ? 'importado' : r.status === 'duplicate' ? 'duplicado' : 'erro';
-  store.db.prepare(upsertSql).run(file, st.size, mtime, status, r.id ?? r.duplicateOf?.id ?? null, r.error ?? '', new Date().toISOString());
+  store.db.prepare(upsertSql).run(file, st.size, mtime, status, r.id ?? r.duplicateOf?.id ?? null, r.error ?? (r.near?.length ? `quase duplicado de «${r.near[0].title}» (${r.near[0].similarity} %)` : ''), new Date().toISOString());
   return r.status;
 }
 

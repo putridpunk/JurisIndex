@@ -1,7 +1,7 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast, getFacets, invalidate, go, refresh, sleep, extBadge, fmtDate, fmtTs, fmtSize, fmtDateTime, kwChips, download, getSettings, tagChip } from '../core.js';
 import { a11yQuery, speak, stopSpeaking, ttsAvailable } from '../a11y.js';
 import { excerptText, currentStyle } from './excerpts.js';
-import { metaFields, bindMetaFields, exportDialog, collectionDialog, citeDialog, pickDocument, deadlineDialog } from '../components.js';
+import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest, exportDialog, collectionDialog, citeDialog, pickDocument, deadlineDialog } from '../components.js';
 import { mountPdfViewer } from '../pdfviewer.js';
 import { officialLinks } from '../official.js';
 import { CATS, catOf, catOptions, catChip } from '../categories.js';
@@ -188,9 +188,10 @@ export default async function docView({ params, args, live }) {
   const edit = () => {
     $('#meta').innerHTML = `<form id="ef" novalidate>${metaFields(d, f)}
       <div class="actions"><button class="btn primary lg" type="submit">Guardar alterações</button><button class="btn lg" type="button" id="bCancel">Cancelar</button></div>
-      <p><button class="btn" type="button" id="bSug">Sugerir dados a partir do conteúdo</button><br><span class="hint">Preenche apenas os campos vazios. Reveja sempre antes de guardar.</span></p></form>`;
+      <p><button class="btn" type="button" id="bSug">Sugerir dados a partir do conteúdo</button> ${aiSuggestButton(settings)}<br><span class="hint">Preenche apenas os campos vazios. Reveja sempre antes de guardar.</span></p></form>`;
     const form = bindMetaFields($('#ef'), d);
     $('#bCancel').onclick = show;
+    bindAiSuggest($('#ef'), form, `/documents/${id}/ai-suggest`);
     $('#bSug').onclick = async () => {
       try { form.fill(await api(`/documents/${id}/suggest`, { method: 'POST' }), true); toast('Campos vazios preenchidos com sugestões. Reveja antes de guardar.'); } catch (e) { toast(e.message, true); }
     };

@@ -8,7 +8,10 @@ import { validateFile, FileError } from './extract.js';
 import { extractPool } from './pool.js';
 import { suggestMetadata } from './suggest.js';
 import { enqueueOcr } from './jobs.js';
-import { queueSignature } from './near.js';
+import { queueSignature, nearToText } from './near.js';
+
+/** Etiqueta posta nos documentos importados em massa (pasta ou pasta vigiada) que são quase iguais a outro já guardado. */
+export const NEAR_TAG = 'Quase duplicado';
 
 export const sha256File = (p) =>
   new Promise((resolve, reject) => {
@@ -67,11 +70,13 @@ export async function importPath(filePath, fileName, rel, opts) {
     const s = inheritFromEmail(suggestMetadata(x.text, x.info, fileName), opts.parent);
     const parts = rel.split('/');
     const folder = parts.length > 1 ? parts[parts.length - 2] : '';
+    // textos quase iguais a documentos já guardados: ficam assinalados com uma etiqueta e no resultado, para não passarem despercebidos
+    const near = opts.parent ? [] : nearToText(x.text, { sha });
     const meta = opts.cleanMeta({
       ...s,
       title: s.title || fileName.replace(/\.[^.]+$/, ''),
       date: DATE_RE.test(s.date) ? s.date : '',
-      tags: [...(opts.tag ? [opts.tag] : []), ...(opts.parent ? ['anexo'] : [])],
+      tags: [...(opts.tag ? [opts.tag] : []), ...(opts.parent ? ['anexo'] : []), ...(near.length ? [NEAR_TAG] : [])],
       category: opts.folderCategory ? folder : '',
     });
     const { storedName, reused } = await placeFile(filePath, sha, ext, { copy: opts.copy });
@@ -95,7 +100,7 @@ export async function importPath(filePath, fileName, rel, opts) {
       const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
       if (r.status === 'imported') attached++;
     }
-    return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached };
+    return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached, near: near.map((n) => ({ id: n.id, title: n.title, similarity: n.similarity })) };
   } catch (e) {
     if (!opts.copy) await rmFile(filePath);
     if (!(e instanceof FileError)) console.error(e);

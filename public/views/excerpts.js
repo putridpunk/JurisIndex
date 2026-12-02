@@ -1,4 +1,4 @@
-import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, fmtDate, fmtTs } from '../core.js';
+import { view, $, $$, esc, plural, api, jsonOpts, dialog, confirmDlg, toast, refresh, downloadBlob, download, fmtDate, fmtTs } from '../core.js';
 import { cite, STYLES } from '../cite.js';
 import { CATS, catChip } from '../categories.js';
 import { bindListKeys, press } from '../listkeys.js';
@@ -27,7 +27,8 @@ export default async function excerpts({ params, live }) {
       <label class="sr" for="exCat">Categoria</label><select id="exCat"><option value="">Todas as categorias</option>${Object.entries(CATS).map(([c, l]) => `<option value="${c}" ${c === cat ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="sr" for="exStyle">Estilo de citação</label><select id="exStyle">${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${k === style ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>
       <button class="btn" type="button" id="exCopyAll" ${list.length ? '' : 'disabled'}>Copiar todos</button>
-      <button class="btn" type="button" id="exDown" ${list.length ? '' : 'disabled'}>Descarregar (.txt)</button></form>
+      <button class="btn" type="button" id="exDown" ${list.length ? '' : 'disabled'}>Descarregar (.txt)</button>
+      <button class="btn" type="button" id="exDocx" ${list.length ? '' : 'disabled'} title="Um rascunho com os excertos separados por categoria (Factos, Direito, Citações, A contestar) e a citação já formatada">Exportar para Word (.docx)</button></form>
     ${list.length ? list.map((x) => `<article class="result excerpt" data-id="${x.id}">
         ${catChip(x.color)}<blockquote>“${esc(x.quote)}”</blockquote>
         ${x.note ? `<p class="snip"><b>Comentário:</b> ${esc(x.note)}</p>` : ''}
@@ -49,6 +50,7 @@ export default async function excerpts({ params, live }) {
     const blob = new Blob([list.map((x) => excerptText(x, style)).join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' });
     downloadBlob(blob, 'excertos.txt');
   };
+  $('#exDocx').onclick = () => { download('/api/excerpts.docx?' + new URLSearchParams({ ...(q ? { q } : {}), ...(cat ? { color: cat } : {}), style })); toast('O rascunho em Word vai ser descarregado, com as categorias separadas.'); };
   $$('[data-edit]').forEach((b) => (b.onclick = async () => {
     const x = byId(b.dataset.edit);
     const v = await dialog({ title: 'Editar excerto', ok: 'Guardar', fields: `<div class="field"><label for="e_q">Excerto</label><textarea id="e_q" name="quote" required>${esc(x.quote)}</textarea></div>

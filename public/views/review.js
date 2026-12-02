@@ -1,5 +1,5 @@
 import { view, $, esc, qs, plural, api, jsonOpts, toast, getFacets, invalidate, go, loading, extBadge, getSettings } from '../core.js';
-import { metaFields, bindMetaFields } from '../components.js';
+import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest } from '../components.js';
 import { a11yQuery } from '../a11y.js';
 
 /** Revisão guiada: percorre os documentos "Por rever" um a um, com o documento à vista e a ficha ao lado. */
@@ -29,10 +29,11 @@ export default async function review({ params, live }) {
         <form id="rvForm" novalidate>${metaFields(d, f)}
           <div class="actions"><button class="btn primary lg" type="submit">Guardar e seguinte</button></div>
           <p style="margin-top:14px"><button class="btn" type="button" id="rvSug">Sugerir dados a partir do conteúdo</button>
-          ${settings.onlineLookup ? ' <button class="btn" type="button" id="rvDoi">Completar com o DOI</button>' : ''}<br><span class="hint">Preenche apenas campos vazios. Atalho para guardar: Ctrl + Enter.</span></p>
+          ${settings.onlineLookup ? ' <button class="btn" type="button" id="rvDoi">Completar com o DOI</button>' : ''} ${aiSuggestButton(settings)}<br><span class="hint">Preenche apenas campos vazios. Atalho para guardar: Ctrl + Enter.</span></p>
         </form></aside>
     </div>`;
   const form = bindMetaFields($('#rvForm'), d);
+  bindAiSuggest($('#rvForm'), form, `/documents/${id}/ai-suggest`);
   $('#rvPrev').onclick = () => at(idx - 1);
   $('#rvSkip').onclick = () => at(idx + 1);
   $('#rvSug').onclick = async () => { try { form.fill(await api(`/documents/${id}/suggest`, { method: 'POST' }), true); toast('Campos vazios preenchidos com sugestões.'); } catch (e) { toast(e.message, true); } };

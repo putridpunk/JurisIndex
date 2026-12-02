@@ -21,6 +21,7 @@ import { STYLES } from '../public/cite.js';
 import { ptError } from './util.js';
 import { mountExtra2 } from './routes-extra2.js';
 import { localUrl } from './ai.js';
+import { excerptsDocx } from './excerpts-export.js';
 
 const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0'; } })();
 const flag = (k) => store.getSetting(k) === '1';
@@ -43,6 +44,14 @@ export function mountExtra(app, c) {
   });
   app.delete('/api/annotations/:id', (req, res) => { store.deleteAnnotation(idParam(req)); res.status(204).end(); });
   app.get('/api/excerpts', (req, res) => res.json(store.listExcerpts(String(req.query.q ?? '').slice(0, 200), 200, String(req.query.color ?? ''))));
+  /** Os excertos (com os mesmos filtros da página), separados por categoria, num rascunho em Word com a citação já formatada. */
+  app.get('/api/excerpts.docx', wrap(async (req, res) => {
+    const list = store.listExcerpts(String(req.query.q ?? '').slice(0, 200), 5000, String(req.query.color ?? ''));
+    if (!list.length) throw httpErr(404, 'Não há excertos para exportar.');
+    const style = STYLES[req.query.style] ? String(req.query.style) : 'np405';
+    const buf = await excerptsDocx(list.slice().reverse(), { style, byCategory: req.query.agrupar !== '0' });
+    res.set({ 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-disposition': contentDisposition('attachment', 'excertos-jurisindex.docx') }).send(buf);
+  }));
 
   /* ---------- histórico, artigos citados, documentos semelhantes ---------- */
   app.get('/api/documents/:id/history', (req, res) => res.json(store.listHistory(idParam(req))));
@@ -53,12 +62,13 @@ export function mountExtra(app, c) {
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
     res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '', aiEmbedModel: store.getSetting('aiEmbedModel') || '',
-      autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', checklistHidden: flag('checklistHidden'), tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
+      autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', checklistHidden: flag('checklistHidden'), unreadSnoozedAt: store.getSetting('unreadSnoozedAt') || '', tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
     if ('tutorialDone' in req.body) store.setSetting('tutorialDone', req.body.tutorialDone ? '1' : '0');
     if ('onlineUpdates' in req.body) store.setSetting('onlineUpdates', req.body.onlineUpdates ? '1' : '0');
     if ('checklistHidden' in req.body) store.setSetting('checklistHidden', req.body.checklistHidden ? '1' : '0');
+    if ('unreadSnooze' in req.body) store.setSetting('unreadSnoozedAt', req.body.unreadSnooze ? new Date().toISOString() : '');
     if ('autoIntegrity' in req.body) store.setSetting('autoIntegrityOff', req.body.autoIntegrity ? '0' : '1');
     if ('aiEnabled' in req.body) store.setSetting('aiEnabled', req.body.aiEnabled ? '1' : '0');
     if ('aiModel' in req.body) store.setSetting('aiModel', String(req.body.aiModel).trim().slice(0, 100));

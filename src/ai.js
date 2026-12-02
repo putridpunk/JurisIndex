@@ -85,6 +85,62 @@ export async function askSources({ url, model, question, sources, fetchImpl = fe
   return { answer, model, grounded: true, sources: sources.map((s, i) => ({ n: i + 1, docId: s.docId, title: s.title, page: s.page, text: s.text.slice(0, 300) })) };
 }
 
+/* ---------- sugestão da ficha pelo assistente (para os casos em que as regras falham) ---------- */
+const HEAD_CHARS = 6000;
+const strip = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const words = (s) => strip(s).split(/[^a-z0-9]+/).filter(Boolean);
+const PARTICLE = /^(de|da|do|das|dos|e|di|du|van|von|del|la|le)$/;
+
+/**
+ * Valida o que o modelo propôs contra o próprio texto: um título, um autor ou uma data que não aparecem no início do documento
+ * são descartados (modelos pequenos inventam). Devolve só o que se confirma e a lista do que foi ignorado.
+ */
+export function cleanAiMeta(raw, text, natures = []) {
+  const head = words(String(text ?? '').slice(0, HEAD_CHARS));
+  const seen = new Set(head);
+  const joined = ' ' + head.join(' ') + ' ';
+  const s = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const out = { title: '', author: '', nature: '', date: '', keywords: [], description: '' }, dropped = [];
+  const title = s(raw?.title, 300);
+  if (title) {
+    const toks = words(title).filter((t) => t.length > 2);
+    if (toks.length && toks.filter((t) => seen.has(t)).length / toks.length >= 0.7) out.title = title; else dropped.push('título');
+  }
+  const authors = String(raw?.author ?? '').split(/[;\n]+/).map((a) => s(a, 150)).filter(Boolean);
+  const okAuthors = authors.filter((a) => { const t = words(a).filter((x) => x.length >= 3 && !PARTICLE.test(x)); return t.length >= 2 && t.every((x) => seen.has(x)); });
+  if (okAuthors.length) out.author = okAuthors.slice(0, 6).join('; ');
+  if (authors.length && okAuthors.length < authors.length) dropped.push('autor');
+  const nat = strip(s(raw?.nature, 120));
+  const hit = natures.find((n) => strip(n) === nat);
+  if (hit) out.nature = hit; else if (nat) dropped.push('natureza');
+  const date = s(raw?.date, 10);
+  if (date) {
+    if (/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date) && joined.includes(' ' + date.slice(0, 4) + ' ')) out.date = date; else dropped.push('data');
+  }
+  out.keywords = (Array.isArray(raw?.keywords) ? raw.keywords : String(raw?.keywords ?? '').split(/[,;]+/)).map((k) => s(k, 60)).filter((k) => k.length >= 3).slice(0, 8);
+  out.description = s(raw?.description, 600);
+  return { suggestions: out, dropped };
+}
+
+/** Pede ao modelo local os dados da ficha de um documento (devolve só o que o texto confirma). */
+export async function suggestMeta({ url, model, text, fileName = '', natures = [], fetchImpl = fetch, timeoutMs = 240_000 }) {
+  if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
+  const head = String(text ?? '').slice(0, HEAD_CHARS).trim();
+  if (head.length < 40) throw new Error('Este documento não tem texto suficiente para o assistente ler. Se for digitalizado, use primeiro o OCR.');
+  const prompt = `Início de um documento jurídico${fileName ? ` (ficheiro «${fileName}»)` : ''}:\n\n${head}\n\n` +
+    'Devolve só um objeto JSON com os dados da ficha deste documento, em português de Portugal, com as chaves: ' +
+    '"title" (o título tal como está escrito no texto), "author" (o autor ou autores que constam do texto, separados por ponto e vírgula; vazio se não constar), ' +
+    `"nature" (uma de: ${natures.join(', ') || 'Jurisprudência, Legislação, Artigo, Parecer, Contrato, Peça processual'}), "date" (AAAA, AAAA-MM ou AAAA-MM-DD, só se constar do texto; senão vazio), ` +
+    '"keywords" (até 6 palavras-chave) e "description" (resumo de uma ou duas frases). Não inventes nada que não esteja no texto: na dúvida, deixa o campo vazio.';
+  const j = await call(localUrl(url), '/api/chat', {
+    model, stream: false, format: 'json', options: { temperature: 0 },
+    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
+  }, fetchImpl, timeoutMs);
+  let raw;
+  try { raw = JSON.parse(String(j.message?.content ?? '').trim()); } catch { throw new Error('O assistente não devolveu uma resposta que se consiga ler. Tente outra vez.'); }
+  return { ...cleanAiMeta(raw, text, natures), model };
+}
+
 export async function ask({ url, model, doc, pages, task, question, fetchImpl = fetch, timeoutMs = 240_000 }) {
   if (!model) throw new Error('Escolha primeiro o modelo do assistente em Manutenção.');
   if (task === 'pergunta' && !String(question || '').trim()) throw new Error('Escreva a sua pergunta.');

@@ -113,7 +113,7 @@ function searchParams(q) {
     q: str('q'), title: str('title'), author: str('author'), keywords: str('keywords'),
     description: str('description'), nature: str('nature'), content: str('content'),
     natureIs: str('natureIs'), category: str('category'), authorIs: str('authorIs'),
-    keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1',
+    keywordIs: str('keywordIs'), tagIs: str('tagIs'), favorite: str('favorite') === '1', unread: str('unread') === '1',
     addedAfter: /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(str('addedAfter')) ? str('addedAfter') : '',
     tribunalIs: str('tribunalIs'), relatorIs: str('relatorIs'), ano: /^\d{4}$/.test(str('ano')) ? str('ano') : '',
     collection: /^\d+$/.test(str('collection')) ? str('collection') : '', ocr: str('ocr'),

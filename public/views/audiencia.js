@@ -4,6 +4,17 @@ import { CATS, catOf, catChip } from '../categories.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** Linhas da cronologia por ordem de data, com uma marca no sítio de «hoje» para ver de relance o que já passou e o que falta. */
+function timelineItems(list, t) {
+  let marked = false;
+  const mark = `<li class="audtoday"><span>Hoje, ${esc(fmtDate(t))}</span></li>`;
+  const out = list.map((x) => {
+    const before = !marked && x.date >= t ? (marked = true, mark) : '';
+    return `${before}<li class="${x.kind === 'Documento' ? 'tl-doc' : 'tl-dl'}"><b>${esc(fmtDate(x.date))}</b> · ${esc(x.kind)}: ${esc(x.title)}${x.detail ? ` <span class="muted">(${esc(x.detail)})</span>` : ''}</li>`;
+  });
+  return out.join('') + (marked ? '' : mark);
+}
+
 /** «Preparar audiência»: uma página só por processo (coleção), pronta a consultar em ecrã inteiro ou a imprimir. */
 export default async function audiencia({ params, live }) {
   if (!params.collection) {
@@ -34,6 +45,8 @@ export default async function audiencia({ params, live }) {
     <section class="audsec" aria-labelledby="aud-p"><h2 id="aud-p">Prazos</h2>
       ${late.length ? `<ul class="audlist">${late.map(dl).join('')}</ul>` : ''}
       ${nextUp.length ? `<ul class="audlist">${nextUp.slice(0, 10).map(dl).join('')}</ul>` : late.length ? '' : '<p class="muted">Sem prazos por cumprir.</p>'}</section>
+    <section class="audsec" aria-labelledby="aud-t"><h2 id="aud-t">Cronologia do processo</h2>
+      ${p.timeline.length ? `<ol class="audlist audtl">${timelineItems(p.timeline, t)}</ol>${p.undated ? `<p class="hint">${plural(p.undated, 'documento sem data não aparece', 'documentos sem data não aparecem')} aqui.</p>` : ''}` : '<p class="muted">Nenhum documento ou prazo com data. Preencha a data na ficha de cada documento.</p>'}</section>
     <section class="audsec" aria-labelledby="aud-d"><h2 id="aud-d">Documentos mais recentes <span class="muted">(${p.docs.length} no total)</span></h2>
       ${recent.length ? `<ol class="audlist">${recent.map((d) => `<li><a href="#/doc/${d.id}"><b>${esc(d.title)}</b></a> <span class="muted">${esc([d.nature, d.tribunal, d.date && fmtDate(d.date)].filter(Boolean).join(' · '))}</span></li>`).join('')}</ol>` : '<p class="muted">A coleção não tem documentos.</p>'}</section>
     <section class="audsec" aria-labelledby="aud-e"><h2 id="aud-e">Passagens marcadas <span class="muted">(${shown.length})</span></h2>

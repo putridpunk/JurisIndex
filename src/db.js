@@ -451,7 +451,15 @@ export function createDocument(meta, file, pages) {
   });
 }
 
-export function updateDocument(id, meta) {
+/** Guarda «Guardado por» e «Ficheiro criado em» só onde ainda estão vazios (releitura dos dados); não conta como edição. */
+export function setFileInfo(id, savedBy, fileCreated) {
+  const sb = String(savedBy || '').slice(0, 200), fc = /^\d{4}-\d{2}-\d{2}$/.test(fileCreated || '') ? fileCreated : '';
+  if (sb) db.prepare("UPDATE documents SET saved_by = ? WHERE id = ? AND saved_by = ''").run(sb, id);
+  if (fc) db.prepare("UPDATE documents SET file_created = ? WHERE id = ? AND file_created = ''").run(fc, id);
+}
+
+/** `auto`: alteração feita pela releitura dos dados (fica no histórico com «(releitura)» e não conta como edição manual). */
+export function updateDocument(id, meta, { auto = false } = {}) {
   return tx(() => {
     const old = db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
     if (!old) return false;
@@ -462,10 +470,11 @@ export function updateDocument(id, meta) {
     setTerms(id, 'keyword', meta.keywords);
     setTerms(id, 'tag', meta.tags);
     setTerms(id, 'author', splitAuthors(meta.author));
-    logDiff(id, [['Título', old.title, meta.title], ['Autor', old.author, meta.author], ['Natureza', old.nature, meta.nature],
-      ['Data', old.doc_date, meta.date], ['Fonte', old.source, meta.source], ['Categoria', old.category, meta.category],
-      ['Descrição', old.description, meta.description], ['Palavras-chave', oldT.keywords.join(', '), meta.keywords.join(', ')],
-      ['Etiquetas', oldT.tags.join(', '), meta.tags.join(', ')]]);
+    const lab = (s) => (auto ? s + ' (releitura)' : s);
+    logDiff(id, [[lab('Título'), old.title, meta.title], [lab('Autor'), old.author, meta.author], [lab('Natureza'), old.nature, meta.nature],
+      [lab('Data'), old.doc_date, meta.date], [lab('Fonte'), old.source, meta.source], [lab('Categoria'), old.category, meta.category],
+      [lab('Descrição'), old.description, meta.description], [lab('Palavras-chave'), oldT.keywords.join(', '), meta.keywords.join(', ')],
+      [lab('Etiquetas'), oldT.tags.join(', '), meta.tags.join(', ')]]);
     if (old.nature !== meta.nature || old.title !== meta.title) indexLegal(id, getContent(id));
     reindexMeta(id);
     return true;
@@ -645,6 +654,7 @@ export function search(p = {}) {
   if (p.natureIs) { where.push('d.nature = ? COLLATE NOCASE'); args.push(p.natureIs); }
   if (p.category) { where.push('d.category = ? COLLATE NOCASE'); args.push(p.category); }
   if (p.favorite) where.push('d.favorite = 1');
+  if (p.unread) { where.push("d.last_accessed_at = '' AND d.created_at < ?"); args.push(unreadCutoff()); }
   if (p.addedAfter) { where.push('d.created_at > ?'); args.push(p.addedAfter); }
   if (p.tribunalIs) { where.push('d.tribunal = ? COLLATE NOCASE'); args.push(p.tribunalIs); }
   if (p.relatorIs) { where.push('d.relator = ? COLLATE NOCASE'); args.push(p.relatorIs); }
@@ -831,6 +841,9 @@ export function docMatches(id, q, limit = 30) {
 /* ---------- agregados ---------- */
 const LIVE_TERMS = "FROM terms t JOIN documents d ON d.id = t.doc_id AND d.deleted_at = ''";
 
+/** Um documento «por ler» é um que ainda ninguém abriu, adicionado há mais de 2 dias (o que acabou de entrar não é lembrete). */
+export const unreadCutoff = () => new Date(Date.now() - 2 * 864e5).toISOString();
+
 export function stats() {
   const total = db.prepare("SELECT count(*) n, coalesce(sum(size),0) bytes FROM documents WHERE deleted_at = ''").get();
   const byNature = db
@@ -846,6 +859,7 @@ export function stats() {
     favorites: list("SELECT * FROM documents WHERE deleted_at = '' AND favorite = 1 ORDER BY title_sort LIMIT 6"),
     favoriteCount: count("SELECT count(*) n FROM documents WHERE deleted_at = '' AND favorite = 1"),
     trashCount: count("SELECT count(*) n FROM documents WHERE deleted_at <> ''"),
+    unreadCount: db.prepare("SELECT count(*) n FROM documents WHERE deleted_at = '' AND last_accessed_at = '' AND created_at < ?").get(unreadCutoff()).n,
     ocrActive: count("SELECT count(*) n FROM documents WHERE deleted_at = '' AND ocr_status IN ('pending','running')"),
     ocrNeeded: count("SELECT count(*) n FROM documents WHERE deleted_at = '' AND ocr_status IN ('needed','failed')"),
     collections: listCollections().slice(0, 8),
@@ -971,6 +985,30 @@ export function listDecisions({ q = '', outcome = '', tribunal = '', collection 
     .map((r) => ({ id: r.id, title: r.title, date: r.doc_date, tribunal: r.tribunal, relator: r.relator, question: r.question, outcome: r.outcome, grounds: r.grounds, norms: r.norms }));
   const nq = norm(q);
   return nq ? rows.filter((r) => norm(`${r.title} ${r.question} ${r.outcome} ${r.grounds} ${r.norms}`).includes(nq)) : rows;
+}
+
+/** As fichas de duas decisões (pela ordem pedida) e o que têm em comum, para as pôr lado a lado. */
+export function compareDecisions(a, b) {
+  const get = (id) => {
+    const r = db.prepare(
+      `SELECT d.id, d.title, d.doc_date, d.tribunal, d.relator, d.author, x.question, x.outcome, x.grounds, x.norms
+       FROM documents d LEFT JOIN decisions x ON x.doc_id = d.id WHERE d.id = ? AND d.deleted_at = ''`).get(id);
+    return r ? { id: r.id, title: r.title, date: r.doc_date, tribunal: r.tribunal, relator: r.relator, author: r.author, question: r.question || '', outcome: r.outcome || '', grounds: r.grounds || '', norms: r.norms || '', hasSheet: r.question != null } : null;
+  };
+  const A = get(a), B = get(b);
+  if (!A || !B) return null;
+  const list = (s) => [...new Map(String(s).split(/[;\n]+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).map((x) => [norm(x), x])).entries()];
+  const la = list(A.norms), lb = list(B.norms);
+  const kb = new Set(lb.map(([k]) => k)), ka = new Set(la.map(([k]) => k));
+  return {
+    a: A, b: B,
+    sameOutcome: !!A.outcome && A.outcome === B.outcome,
+    norms: {
+      common: la.filter(([k]) => kb.has(k)).map(([, v]) => v),
+      a: la.map(([k, v]) => ({ text: v, shared: kb.has(k) })),
+      b: lb.map(([k, v]) => ({ text: v, shared: ka.has(k) })),
+    },
+  };
 }
 
 /* ---------- mapa de citações entre documentos ---------- */

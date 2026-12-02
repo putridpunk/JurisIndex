@@ -1,6 +1,6 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, fmtDate, getSettings } from '../core.js';
 import { nearChip } from '../nearchip.js';
-import { metaFields, bindMetaFields } from '../components.js';
+import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest } from '../components.js';
 
 const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
 
@@ -224,6 +224,9 @@ export default async function uploadView() {
       <div class="notice ${err.length ? 'warn' : 'ok'}" style="margin-top:16px"><b>${cancelled ? 'Importação interrompida.' : 'Importação concluída.'}</b><br>
         ${plural(imp.length, 'documento importado', 'documentos importados')}${prev.length + dup.length ? ` · ${plural(prev.length + dup.length, 'já existia e foi ignorado', 'já existiam e foram ignorados')}` : ''}${err.length ? ` · ${plural(err.length, 'ficheiro com problemas', 'ficheiros com problemas')}` : ''}${left ? ` · ${plural(left, 'ainda por importar', 'ainda por importar')}` : ''}.</div>
       ${ocrN ? `<div class="notice info">${plural(ocrN, 'PDF digitalizado está', 'PDF digitalizados estão')} a ser lido(s) por OCR em segundo plano; ficam pesquisáveis aos poucos.</div>` : ''}
+      ${imp.some((r) => r.near?.length) ? `<div class="notice warn"><b>${plural(imp.filter((r) => r.near?.length).length, 'documento importado é quase igual', 'documentos importados são quase iguais')}</b> a outro que já tinha. Ficou com a etiqueta «Quase duplicado», para os poder rever (e apagar um deles, se for caso disso).
+        <ul>${imp.filter((r) => r.near?.length).slice(0, 30).map((r) => `<li><a href="#/doc/${r.id}">${esc(r.title)}</a> — ${r.near[0].similarity} % igual a <a href="#/doc/${r.near[0].id}">${esc(r.near[0].title)}</a> · <a href="#/comparar?a=${r.near[0].id}&b=${r.id}">ver diferenças</a></li>`).join('')}</ul>
+        <a class="btn sm" href="#/library?${qs({ tagIs: 'Quase duplicado' })}">Ver todos com esta etiqueta</a></div>` : ''}
       ${imp.some((r) => r.noText && !r.ocr) ? `<div class="notice warn">${plural(imp.filter((r) => r.noText && !r.ocr).length, 'documento não tem', 'documentos não têm')} texto pesquisável.</div>` : ''}
       ${dup.length || err.length ? `<details style="margin-bottom:14px"><summary>Ver pormenores</summary><ul>${dup.map((r) => `<li>${esc(r.rel)} — já existe: <a href="#/doc/${r.duplicateOf.id}">${esc(r.duplicateOf.title)}</a></li>`).join('')}${err.map((r) => `<li>${esc(r.rel)} — ${esc(r.error)}</li>`).join('')}</ul></details>` : ''}
       <div class="actions">${imp.length && opts.tag ? `<a class="btn primary lg" href="#/library?${qs({ tagIs: opts.tag })}">Rever os documentos importados</a>` : ''}<a class="btn lg" href="#/library?sort=added&order=desc">Ver na biblioteca</a></div>`;
@@ -277,12 +280,14 @@ export default async function uploadView() {
           ${s.identifiers?.length ? `<span><b>Identificadores detetados:</b> ${s.identifiers.map(esc).join('; ')}</span>` : ''}</div>
           ${u.needsOcr ? '<label class="check"><input type="checkbox" data-ocr checked> Ler o texto por OCR depois de guardar (torna o documento pesquisável)</label>' : ''}
           ${s.doi && settings.onlineLookup ? '<div class="actions" style="margin-bottom:8px"><button type="button" class="btn" data-doi>Completar com o DOI (' + esc(s.doi) + ')</button></div>' : ''}
+          ${aiSuggestButton(settings) ? `<div class="actions" style="margin-bottom:8px">${aiSuggestButton(settings)}</div>` : ''}
           <div class="actions"><button type="button" class="btn" data-prev>Ver pré-visualização</button> <button type="button" class="btn danger" data-x>Remover da lista</button></div>
           <div class="previewbox" hidden style="margin-top:14px"></div></fieldset>
           <div class="msg"></div></div>
       </div>`;
     const form = bindMetaFields(el, { keywords: s.keywords, tags: [] });
     $('form', el).onsubmit = (e) => e.preventDefault();
+    bindAiSuggest(el, form, `/uploads/${u.uploadId}/ai-suggest`);
     const doiBtn = $('[data-doi]', el);
     if (doiBtn) doiBtn.onclick = async () => {
       try { form.fill(await api('/lookup/doi', jsonOpts('POST', { doi: s.doi })), false); toast('Dados completados a partir do DOI. Reveja antes de guardar.'); } catch (err) { toast(err.message, true); }
