@@ -117,6 +117,7 @@ function searchParams(q) {
     addedAfter: /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(str('addedAfter')) ? str('addedAfter') : '',
     tribunalIs: str('tribunalIs'), relatorIs: str('relatorIs'), ano: /^\d{4}$/.test(str('ano')) ? str('ano') : '',
     collection: /^\d+$/.test(str('collection')) ? str('collection') : '', ocr: str('ocr'),
+    tipoPeca: str('tipoPeca'), processo: str('processo'),
     artigo: str('artigo'), cursor: str('cursor'), cdir: str('cdir') === 'prev' ? 'prev' : 'next', idsOnly: str('idsOnly') === '1', unlimited: str('idsOnly') === '1',
     from: rawDate('from'), to: rawDate('to'),
     sort: str('sort'), order: str('order'), page: str('page'), pageSize: str('pageSize'),
@@ -546,9 +547,10 @@ app.post(
 
 /* ---------- OCR, manutenção, cópias de segurança, pasta vigiada ---------- */
 app.post('/api/ocr/queue', (req, res) => {
+  const weak = req.body.weak === true; // rever as digitalizações lidas com pouco texto ou com muitos erros
   const ids = Array.isArray(req.body.ids) && req.body.ids.length ? idList(req.body.ids)
-    : store.search({ ocr: 'needed', unlimited: true }).results.map((d) => d.id);
-  res.json({ queued: ids.filter((id) => enqueueOcr(id)).length });
+    : store.search({ ocr: weak ? 'weak' : 'needed', unlimited: true }).results.map((d) => d.id);
+  res.json({ queued: ids.filter((id) => enqueueOcr(id, undefined, { redo: weak })).length });
 });
 app.get('/api/jobs', (req, res) => res.json({ ocrQueue: ocrQueueLength(), reextract: { ...reextract }, watch: watchStatus() }));
 app.post('/api/maintenance/reextract', requireLocal, wrap(async (req, res) => res.json({ started: await reextractAll() })));

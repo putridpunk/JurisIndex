@@ -2,7 +2,7 @@ import { view, $, $$, esc, qs, plural, api, jsonOpts, dialog, confirmDlg, toast,
 import { keysOn } from '../shortcuts.js';
 import { pager, exportDialog, collectionDialog, suggestField, bindSuggest, newsBanner, bindNewsBanner } from '../components.js';
 
-const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', tribunalIs: 'Tribunal', relatorIs: 'Relator(a)', ano: 'Ano', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', q: 'Pesquisa', favorite: 'Apenas favoritos', unread: 'Ainda não abertos', ocr: 'Sem texto pesquisável' };
+const FILTER_LABELS = { natureIs: 'Natureza', authorIs: 'Autor', keywordIs: 'Palavra-chave', tagIs: 'Etiqueta', tribunalIs: 'Tribunal', relatorIs: 'Relator(a)', ano: 'Ano', category: 'Categoria', collection: 'Coleção', artigo: 'Artigo citado', tipoPeca: 'Tipo de peça', processo: 'Processo', q: 'Pesquisa', favorite: 'Apenas favoritos', unread: 'Ainda não abertos', ocr: 'Sem texto pesquisável' };
 const COLS = [['author', 'Autor'], ['nature', 'Natureza'], ['date', 'Data'], ['tribunal', 'Tribunal'], ['relator', 'Relator(a)'], ['keywords', 'Palavras-chave'], ['tags', 'Etiquetas']];
 const DEFAULT_COLS = ['author', 'nature', 'date', 'keywords'];
 const getCols = () => { try { const c = JSON.parse(localStorage.getItem('jx.cols')); if (Array.isArray(c)) return c; } catch {} return DEFAULT_COLS; };
@@ -35,12 +35,12 @@ export default async function library({ params, live }) {
   const sel = (id, label, list, key, all = 'Todos') => `<div class="field"><label for="${id}">${label}</label><select id="${id}" data-key="${key}">${options(list, params[key], all)}</select></div>`;
   const sortOpts = [['title:asc', 'Título (A→Z)'], ['title:desc', 'Título (Z→A)'], ['author:asc', 'Autor (A→Z)'], ['date:desc', 'Data (mais recente)'], ['date:asc', 'Data (mais antiga)'], ['added:desc', 'Adicionados recentemente'], ...(params.q ? [['relevance:asc', 'Relevância']] : [])];
   const curSort = sort === 'relevance' ? 'relevance:asc' : `${sort}:${order}`;
-  const title = col ? col.name : params.favorite ? 'Favoritos' : params.unread ? 'Documentos por ler' : params.ocr ? 'Documentos sem texto pesquisável' : 'Biblioteca';
+  const title = col ? col.name : params.favorite ? 'Favoritos' : params.unread ? 'Documentos por ler' : params.ocr === 'weak' ? 'Digitalizações com leitura fraca' : params.ocr ? 'Documentos sem texto pesquisável' : params.processo ? 'Processo ' + params.processo : 'Biblioteca';
 
   const filterChips = Object.entries(FILTER_LABELS).filter(([k]) => params[k]).map(([k, l]) => {
     const rest = { ...params }; delete rest[k]; delete rest.page; delete rest.cursor; delete rest.cdir;
     const val = k === 'collection' ? col?.name || params[k] : k === 'artigo' ? 'art. ' + params[k].split('~')[1] : params[k];
-    return `<span class="chip">${k === 'favorite' || k === 'ocr' || k === 'unread' ? l : `${l}: ${esc(val)}`}<a href="#/library?${qs(rest)}">Remover filtro</a></span>`;
+    return `<span class="chip">${k === 'favorite' || k === 'ocr' || k === 'unread' ? (k === 'ocr' && params.ocr === 'weak' ? 'Leitura fraca' : l) : `${l}: ${esc(val)}`}<a href="#/library?${qs(rest)}">Remover filtro</a></span>`;
   });
 
   view.innerHTML = `
@@ -52,9 +52,10 @@ export default async function library({ params, live }) {
         <div class="field"><label for="f6">Coleção</label><select id="f6" data-key="collection"><option value="">Todas</option>${cols.map((c) => `<option value="${c.id}" ${String(c.id) === params.collection ? 'selected' : ''}>${esc(c.name)} (${c.n})</option>`).join('')}</select></div>
         ${suggestField('f3', 'Autor', 'author', params.authorIs)}${suggestField('f4', 'Palavra-chave', 'keyword', params.keywordIs)}${suggestField('f5', 'Etiqueta', 'tag', params.tagIs)}
         ${f.tribunals?.length ? sel('f7', 'Tribunal', f.tribunals, 'tribunalIs') : ''}${f.relators?.length ? sel('f8', 'Relator(a)', f.relators, 'relatorIs') : ''}${f.years?.length ? sel('f9', 'Ano', f.years, 'ano') : ''}
-        <label class="check"><input type="checkbox" id="favOnly" ${params.favorite ? 'checked' : ''}> Apenas favoritos</label>
+        ${f.pieces?.length ? sel('f10', 'Tipo de peça', f.pieces, 'tipoPeca') : ''}${f.processes?.length ? sel('f11', 'Processo', f.processes, 'processo') : ''}
+        <label class="check"><input type="checkbox" id="favOnly"${params.favorite ? 'checked' : ''}> Apenas favoritos</label>
         <label class="check"><input type="checkbox" id="unreadOnly" ${params.unread ? 'checked' : ''}> Só os que ainda não abri</label>
-        <label class="check"><input type="checkbox" id="ocrOnly" ${params.ocr ? 'checked' : ''}> Só sem texto pesquisável</label>
+        <label class="check"><input type="checkbox" id="ocrOnly" ${params.ocr === 'needed' ? 'checked' : ''}> Só sem texto pesquisável</label>
         ${hasFilters(params) ? '<a class="btn" href="#/library" style="width:100%;margin-top:8px">Limpar filtros</a>' : ''}
       </aside>
       <section aria-label="Lista de documentos">

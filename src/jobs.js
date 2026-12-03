@@ -20,10 +20,12 @@ export function getOcrLangs() {
   }
 }
 
-export function enqueueOcr(id, langs) {
+const redoIds = new Set(); // documentos já lidos por OCR cuja leitura se quer rever (só as páginas fracas)
+export function enqueueOcr(id, langs, { redo = false } = {}) {
   const row = store.getRow(id);
   if (!row || !(row.ext === 'pdf' || IMAGE_EXTS.includes(row.ext)) || queue.includes(id)) return false;
   if (langs?.length) langsFor.set(id, langs);
+  if (redo) redoIds.add(id);
   store.setOcr(id, 'pending');
   queue.push(id);
   pump();
@@ -45,14 +47,15 @@ async function runOcr(id) {
   try {
     const existing = store.getPages(id);
     const langs = langsFor.get(id) || getOcrLangs();
-    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), ext: row.ext, existing, langs }, (p) =>
+    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), ext: row.ext, existing, langs, redo: redoIds.has(id) }, (p) =>
       store.setOcr(id, 'running', `${p.done} de ${p.total} ${p.total === 1 ? 'página' : 'páginas'}`));
     store.setPages(id, pages, { ocrStatus: 'done', paged: row.ext === 'pdf' });
   } catch (e) {
     console.error('OCR falhou para o documento', id, e.message);
-    store.setOcr(id, 'failed', String(e.message).slice(0, 200));
+    store.setOcr(id, redoIds.has(id) ? 'done' : 'failed', redoIds.has(id) ? '' : String(e.message).slice(0, 200)); // uma revisão que falha deixa o texto que já havia
   } finally {
     langsFor.delete(id);
+    redoIds.delete(id);
   }
 }
 

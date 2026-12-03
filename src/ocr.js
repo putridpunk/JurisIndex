@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createWorker } from 'tesseract.js';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { cleanWords, textQuality } from './util.js';
 
 const require = createRequire(import.meta.url);
 export const OCR_LANGS = { por: 'Português', eng: 'Inglês', fra: 'Francês', spa: 'Espanhol' };
@@ -15,6 +16,8 @@ export const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/pac
 const MIN_TEXT = 25; // páginas com menos caracteres do que isto são (re)lidas por OCR
 const TARGET_WIDTH = 1800; // ~200 dpi numa página A4
 const MAX_IMAGE_WIDTH = 3600;
+const RETRY_BELOW = 72; // confiança (0-100) do Tesseract abaixo da qual a página é lida outra vez com mais resolução
+const RETRY_WIDTH = 2800; // ~300 dpi numa página A4
 
 const dataFile = (l) => path.join(DATA_ROOT, l, '4.0.0_best_int', `${l}.traineddata.gz`);
 /** Idiomas realmente instalados (o instalador permite deixar de fora o francês e o espanhol). */
@@ -116,7 +119,7 @@ const clean = (t) => t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
  * @param langs      idiomas, por exemplo ['por','eng']
  * @param onProgress ({done,total}) a cada página lida
  */
-export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgress = () => {}) {
+export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgress = () => {}, { redo = false } = {}) {
   const have = availableLangs();
   const use = [...new Set(langs.filter((l) => have[l]))];
   if (!use.length) use.push('por');
@@ -134,26 +137,43 @@ export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgre
       const ready = prepare(canvas);
       const text = ready ? clean((await worker.recognize(ready.toBuffer('image/png'))).data.text) : '';
       onProgress({ done: 1, total: 1 });
-      return [text];
+      return [redo && cleanWords(existing[0]).clean > cleanWords(text).clean ? existing[0] : text];
     }
     const task = getDocument({ data: new Uint8Array(await fsp.readFile(filePath)), useSystemFonts: false, disableFontFace: true, isEvalSupported: false, wasmUrl: PDFJS_WASM, verbosity: 0 });
     const pdf = await task.promise;
     try {
       const pages = Array.from({ length: pdf.numPages }, (_, i) => existing[i] || '');
-      const todo = pages.map((t, i) => (t.length < MIN_TEXT ? i : -1)).filter((i) => i >= 0);
+      // numa revisão (redo) lêem-se outra vez as páginas fracas: sem texto, ou com muitas «palavras» que não o são
+      const weak = (t) => t.length < MIN_TEXT || (redo && (t.length < 120 || textQuality(t) < 75));
+      const todo = pages.map((t, i) => (weak(t) ? i : -1)).filter((i) => i >= 0);
       let done = 0;
       onProgress({ done, total: todo.length });
-      for (const i of todo) {
-        const page = await pdf.getPage(i + 1);
+      const render = async (page, width) => {
         const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.min(3, TARGET_WIDTH / base.width) });
+        const viewport = page.getViewport({ scale: Math.min(4, width / base.width) });
         const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
         const ctx = canvas.getContext('2d');
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, canvas, viewport }).promise;
-        const ready = prepare(canvas); // null = página em branco: não gasta tempo a lê-la
-        if (ready) pages[i] = clean((await worker.recognize(ready.toBuffer('image/png'))).data.text);
+        return prepare(canvas); // null = página em branco: não gasta tempo a lê-la
+      };
+      for (const i of todo) {
+        const page = await pdf.getPage(i + 1);
+        const ready = await render(page, TARGET_WIDTH);
+        if (ready) {
+          const r = (await worker.recognize(ready.toBuffer('image/png'))).data;
+          let text = clean(r.text);
+          // leitura pouco segura: tenta outra vez com mais resolução e fica com a que tiver mais palavras certas
+          if (r.confidence < RETRY_BELOW && text.length >= MIN_TEXT) {
+            const again = await render(page, RETRY_WIDTH);
+            if (again) {
+              const t2 = clean((await worker.recognize(again.toBuffer('image/png'))).data.text);
+              if (cleanWords(t2).clean > cleanWords(text).clean) text = t2;
+            }
+          }
+          if (!redo || cleanWords(text).clean >= cleanWords(pages[i]).clean) pages[i] = text; // a revisão nunca piora uma página
+        }
         page.cleanup();
         onProgress({ done: ++done, total: todo.length });
       }

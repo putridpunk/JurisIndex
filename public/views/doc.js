@@ -76,7 +76,7 @@ export default async function docView({ params, args, live }) {
           ${dd('Natureza do documento', d.nature ? `<a class="chip nature" href="#/library?${qs({ natureIs: d.nature })}">${esc(d.nature)}</a>` : '')}
           ${dd('Autor(es)', d.authors.map((a) => `<a href="#/library?${qs({ authorIs: a })}">${esc(a)}</a>`).join('; '))}
           ${dd('Data de publicação', d.date ? esc(fmtDate(d.date)) : '<span class="muted">sem data</span>')}${dd('Fonte', esc(d.source))}${d.tribunal ? dd('Tribunal', `<a href="#/library?${qs({ tribunalIs: d.tribunal })}">${esc(d.tribunal)}</a>`) : ''}${d.relator ? dd('Relator(a)', `<a href="#/library?${qs({ relatorIs: d.relator })}">${esc(d.relator)}</a>`) : ''}
-          ${d.identifiers.length ? dd('Identificadores', `<div class="chips">${d.identifiers.map((i) => `<a class="chip" href="#/search?${qs({ q: i.label.replace(/^Processo n\.º /, '') })}" title="Pesquisar este identificador">${esc(i.label)}</a>`).join('')}</div><div class="hint" style="margin-top:6px">${d.identifiers.map((i) => extLinks(i)).filter(Boolean).join('<br>')}</div>`) : ''}</dl></div>
+          ${d.identifiers.length ? dd('Identificadores', `<div class="chips">${d.identifiers.map((i) => `<a class="chip" href="#/search?${qs({ q: i.label.replace(/^Processo n\.º /, '') })}" title="Pesquisar este identificador">${esc(i.label)}</a>${i.type === 'processo' ? `<a class="chip" href="#/library?${qs({ processo: i.label.replace(/^Processo n\.º /, '') })}" title="Ver todos os documentos deste processo">Ver o processo</a>` : ''}`).join('')}</div><div class="hint" style="margin-top:6px">${d.identifiers.map((i) => extLinks(i)).filter(Boolean).join('<br>')}</div>`) : ''}</dl></div>
         <div class="sec"><h3>Classificação</h3><dl>
           ${dd('Palavras-chave', `<div class="chips">${kwChips(d.keywords)}</div>`)}
           ${dd('Categoria', d.category ? `<a href="#/library?${qs({ category: d.category })}">${esc(d.category)}</a>` : '')}
@@ -188,7 +188,12 @@ export default async function docView({ params, args, live }) {
         try { await api(`/documents/${id}/ocr`, jsonOpts('POST', { langs })); d.ocrStatus = 'pending'; d.ocrProgress = ''; toast('OCR iniciado em segundo plano.'); drawOcr(); } catch (e) { toast(e.message, true); }
       };
     } else if (d.ocrStatus === 'done') {
-      box.innerHTML = '<div class="notice ok">O texto deste documento foi lido por OCR. Reveja citações importantes no original, porque o OCR pode errar.</div>';
+      const weak = (d.ocrQuality >= 0 && d.ocrQuality < 70) || d.textLength < 40 * Math.max(d.pageCount, 1);
+      box.innerHTML = weak
+        ? `<div class="notice warn">O texto deste documento foi lido por OCR, mas a leitura ficou fraca (${d.ocrQuality >= 0 ? `só ${d.ocrQuality}% das palavras parecem certas` : 'quase não há texto'}). A pesquisa pode falhar neste documento. <button class="btn sm" id="bOcrRedo">Rever a leitura</button></div>`
+        : '<div class="notice ok">O texto deste documento foi lido por OCR. Reveja citações importantes no original, porque o OCR pode errar.</div>';
+      const b = $('#bOcrRedo');
+      if (b) b.onclick = async () => { try { await api('/ocr/queue', jsonOpts('POST', { ids: [id], weak: true })); d.ocrStatus = 'pending'; d.ocrProgress = ''; toast('Revisão da leitura iniciada em segundo plano.'); drawOcr(); } catch (e) { toast(e.message, true); } };
     } else box.innerHTML = '';
   }
   async function poll() {

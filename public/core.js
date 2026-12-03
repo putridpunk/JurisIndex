@@ -101,7 +101,8 @@ export const kwChips = (list, key = 'keywordIs') => list.map((k) => `<a class="c
 export const favMark = (d) => (d.favorite ? '<span class="fav" title="Favorito">★ Favorito</span>' : '');
 export const ocrMark = (d) =>
   d.ocrStatus === 'pending' || d.ocrStatus === 'running' ? '<span class="tag-ocr">OCR em curso</span>'
-  : d.ocrStatus === 'needed' || d.ocrStatus === 'failed' ? '<span class="tag-ocr warn">Sem texto pesquisável</span>' : '';
+  : d.ocrStatus === 'needed' || d.ocrStatus === 'failed' ? '<span class="tag-ocr warn">Sem texto pesquisável</span>'
+  : d.ocrStatus === 'done' && d.ocrQuality >= 0 && d.ocrQuality < 70 ? '<span class="tag-ocr warn" title="Muitas palavras lidas por OCR parecem erradas">Leitura fraca</span>' : '';
 
 export function download(url) {
   const a = document.createElement('a');

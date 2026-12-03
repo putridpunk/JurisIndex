@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { norm, chunkPlain, textHash, ptVariants, topTerms, editDistance } from './util.js';
+import { norm, chunkPlain, textHash, ptVariants, topTerms, editDistance, textQuality } from './util.js';
+import { pieceKind } from './pieces.js';
 import { analyzeLegal, findArticles, findCourt, findRelator } from './legal.js';
 
 export { norm };
@@ -116,6 +117,8 @@ CREATE TABLE IF NOT EXISTS documents (
   add('relator', "TEXT NOT NULL DEFAULT ''");
   add('saved_by', "TEXT NOT NULL DEFAULT ''");
   add('file_created', "TEXT NOT NULL DEFAULT ''");
+  add('piece', "TEXT NOT NULL DEFAULT ''"); // tipo de peça processual reconhecido (acusação, contestação…)
+  add('ocr_quality', 'INTEGER NOT NULL DEFAULT -1'); // % de palavras limpas no texto lido por OCR (-1 = não aplicável ou texto curto)
 
   db.exec(`
 CREATE INDEX IF NOT EXISTS idx_doc_nature ON documents(nature);
@@ -365,6 +368,7 @@ const publicRow = (r, t) => ({
   size: r.size, textLength: r.text_len, createdAt: r.created_at, updatedAt: r.updated_at,
   favorite: !!r.favorite, lastAccessedAt: r.last_accessed_at || '', deletedAt: r.deleted_at || '',
   paged: !!r.paged, pageCount: r.page_count, ocrStatus: r.ocr_status, ocrProgress: r.ocr_progress,
+  piece: r.piece || '', ocrQuality: r.ocr_quality ?? -1,
   tribunal: r.tribunal || '', relator: r.relator || '', savedBy: r.saved_by || '', fileCreated: r.file_created || '',
   keywords: t.keywords, tags: t.tags, authors: t.authors,
 });
@@ -395,7 +399,7 @@ export function getPages(id) {
 export const getContent = (id) => getPages(id).filter(Boolean).join('\n\n');
 
 function indexLegal(id, text) {
-  const d = db.prepare('SELECT nature, title FROM documents WHERE id = ?').get(id);
+  const d = db.prepare('SELECT nature, title, ocr_status FROM documents WHERE id = ?').get(id);
   const { ids, cites } = analyzeLegal(text, { nature: d.nature, title: d.title });
   db.prepare('DELETE FROM refs WHERE doc_id = ?').run(id);
   const ins = db.prepare('INSERT OR IGNORE INTO refs (doc_id, kind, type, key, label) VALUES (?,?,?,?,?)');
@@ -410,7 +414,9 @@ function indexLegal(id, text) {
   const insT = db.prepare('INSERT OR IGNORE INTO doc_tf (doc_id, term, tf) VALUES (?,?,?)');
   for (const [t, c] of topTerms(text)) insT.run(id, t, c);
   const judged = /^(jurisprudencia|sentenca|despacho)/.test(norm(d.nature)) || /relator/i.test(text.slice(0, 4000));
-  db.prepare('UPDATE documents SET derived_v = 1, tribunal = ?, relator = ? WHERE id = ?').run(judged ? findCourt(text) : '', judged ? findRelator(text) : '', id);
+  const head = text.slice(0, 6000).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40).join('\n').slice(0, 4000);
+  db.prepare('UPDATE documents SET derived_v = 2, tribunal = ?, relator = ?, piece = ?, ocr_quality = ? WHERE id = ?')
+    .run(judged ? findCourt(text) : '', judged ? findRelator(text) : '', pieceKind(head)?.tipo || '', d.ocr_status === 'done' ? textQuality(text) : -1, id);
 }
 
 function reindexMeta(id) {
@@ -607,7 +613,9 @@ function tokenExprs(input) {
 }
 
 const FIELD_COLS = { title: 'title', author: 'author', keywords: 'keywords tags', description: 'description', nature: 'nature' };
-const SORT_NAMES = ['title', 'author', 'nature', 'date', 'added'];
+/** Digitalizações já lidas por OCR mas com pouco texto (menos de 40 caracteres por página) ou com muitas «palavras» que não o são. */
+const WEAK_OCR = '(d.text_len < 40 * max(d.page_count, 1) OR (d.ocr_quality >= 0 AND d.ocr_quality < 70))';
+const SORT_NAMES =['title', 'author', 'nature', 'date', 'added'];
 /** Expressão de ordenação (uma só coluna), usada tanto na paginação por posição como por cursor. */
 const keyExpr = (sort, dir) =>
   ({
@@ -660,6 +668,12 @@ export function search(p = {}) {
   if (p.relatorIs) { where.push('d.relator = ? COLLATE NOCASE'); args.push(p.relatorIs); }
   if (/^\d{4}$/.test(p.ano || '')) { where.push("d.doc_date <> '' AND substr(d.doc_date,1,4) = ?"); args.push(p.ano); }
   if (p.ocr === 'needed') where.push("d.ocr_status IN ('needed','failed')");
+  if (p.ocr === 'weak') where.push(`d.ocr_status = 'done' AND ${WEAK_OCR}`);
+  if (p.tipoPeca) { where.push('d.piece = ? COLLATE NOCASE'); args.push(p.tipoPeca); }
+  if (p.processo) {
+    where.push("EXISTS (SELECT 1 FROM refs r WHERE r.doc_id = d.id AND r.kind = 'id' AND r.type = 'processo' AND r.key = ?)");
+    args.push('proc:' + String(p.processo).toUpperCase());
+  }
   if (p.ids) { where.push(`d.id IN (${placeholders(p.ids.length)})`); args.push(...p.ids); }
   if (p.collection) {
     where.push('EXISTS (SELECT 1 FROM collection_docs cd WHERE cd.doc_id = d.id AND cd.collection_id = ?)');
@@ -889,6 +903,7 @@ export function stats() {
     unreadCount: db.prepare("SELECT count(*) n FROM documents WHERE deleted_at = '' AND last_accessed_at = '' AND created_at < ?").get(unreadCutoff()).n,
     ocrActive: count("SELECT count(*) n FROM documents WHERE deleted_at = '' AND ocr_status IN ('pending','running')"),
     ocrNeeded: count("SELECT count(*) n FROM documents WHERE deleted_at = '' AND ocr_status IN ('needed','failed')"),
+    ocrWeak: count(`SELECT count(*) n FROM documents d WHERE d.deleted_at = '' AND d.ocr_status = 'done' AND ${WEAK_OCR}`),
     collections: listCollections().slice(0, 8),
     savedSearches: listSavedSearches().slice(0, 8),
     lastBackup: getSetting('lastBackup') || '',
@@ -908,6 +923,10 @@ export function facets() {
     tags: listTerms('tag', '', 100),
     tribunals: listTerms('tribunal', '', 100),
     relators: listTerms('relator', '', 100),
+    pieces: col('piece'),
+    // processos com mais de um documento: servem para ver tudo o que há sobre cada um
+    processes: db.prepare(`SELECT substr(r.key, 6) AS value, count(DISTINCT r.doc_id) AS n FROM refs r JOIN documents d ON d.id = r.doc_id AND d.deleted_at = ''
+      WHERE r.kind = 'id' AND r.type = 'processo' GROUP BY r.key HAVING n > 1 ORDER BY n DESC, value LIMIT 100`).all(),
     years: db.prepare("SELECT substr(doc_date,1,4) AS value, count(*) AS n FROM documents WHERE deleted_at = '' AND doc_date <> '' GROUP BY value ORDER BY value DESC").all(),
   };
 }
@@ -1375,9 +1394,9 @@ export function similar(id, limit = 6) {
 
 /** Documentos ainda sem artigos/termos calculados (bibliotecas anteriores): processa um lote de cada vez. */
 export function backfillDerived(batch = 15) {
-  const rows = db.prepare("SELECT id FROM documents WHERE derived_v < 1 AND deleted_at = '' LIMIT ?").all(batch);
+  const rows = db.prepare("SELECT id FROM documents WHERE derived_v < 2 AND deleted_at = '' LIMIT ?").all(batch);
   for (const { id } of rows) tx(() => indexLegal(id, getContent(id)));
-  return db.prepare("SELECT count(*) n FROM documents WHERE derived_v < 1").get().n;
+  return db.prepare("SELECT count(*) n FROM documents WHERE derived_v < 2").get().n;
 }
 
 /* ---------- manutenção da base de dados ---------- */

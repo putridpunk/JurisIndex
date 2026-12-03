@@ -54,7 +54,10 @@ export default async function maintenance({ live }) {
         <form id="ocrForm"><h3 class="subh">Idiomas dos documentos</h3>
           <div class="opts" style="display:flex;flex-wrap:wrap;gap:6px 18px">${Object.entries(settings.ocrLangsAvailable).map(([k, v]) => `<label class="check"><input type="checkbox" name="lang" value="${k}" ${langs.has(k) ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</div>
           <p class="hint">Escolher mais idiomas torna a leitura mais lenta. Use só os que existem nos seus documentos.</p>
-          <div class="actions"><button class="btn" type="submit">Guardar idiomas</button><button class="btn primary" type="button" id="bOcrAll" ${stats.ocrNeeded ? '' : 'disabled'}>Aplicar OCR a todos</button><a class="btn" href="#/library?ocr=needed">Ver quais são</a></div></form></section>
+          <div class="actions"><button class="btn" type="submit">Guardar idiomas</button><button class="btn primary" type="button" id="bOcrAll" ${stats.ocrNeeded ? '' : 'disabled'}>Aplicar OCR a todos</button><a class="btn" href="#/library?ocr=needed">Ver quais são</a></div></form>
+        <h3 class="subh">Rever leituras fracas</h3>
+        <p>${stats.ocrWeak ? `<b>${plural(stats.ocrWeak, 'documento foi lido', 'documentos foram lidos')}</b> por OCR com muito pouco texto ou com muitos erros` : 'Nenhum documento lido por OCR parece ter ficado com pouco texto nem com muitos erros'}. A revisão volta a ler só as páginas fracas, com mais resolução, e nunca troca uma página por outra pior. Serve também para digitalizações lidas por versões anteriores que ficaram em branco.</p>
+        <div class="actions"><button class="btn primary" type="button" id="bOcrWeak" ${stats.ocrWeak ? '' : 'disabled'}>Rever digitalizações com pouco texto</button><a class="btn" href="#/library?ocr=weak">Ver quais são</a></div></section>
 
       <section class="card"><h2>Partilhar com um colega</h2>
         <p>Na biblioteca, selecione documentos e use “Partilhar (pacote)”, ou partilhe uma coleção inteira. O pacote leva os documentos, as fichas, as notas e os excertos.</p>
@@ -148,6 +151,7 @@ export default async function maintenance({ live }) {
   $('#bScan').onclick = () => { $('#bScan').disabled = true; run(async () => { const r = await api('/watch/scan', jsonOpts('POST')); toast(r.skipped ? 'Já está a decorrer uma verificação.' : `${plural(r.imported, 'documento importado', 'documentos importados')}${r.duplicates ? `, ${plural(r.duplicates, 'duplicado ignorado', 'duplicados ignorados')}` : ''}${r.errors ? `, ${plural(r.errors, 'erro', 'erros')}` : ''}.`); }); };
 
   $('#ocrForm').onsubmit = (e) => { e.preventDefault(); run(() => api('/settings', jsonOpts('PUT', { ocrLangs: $$('input[name=lang]:checked').map((i) => i.value) })), 'Idiomas do OCR guardados.'); };
+  $('#bOcrWeak').onclick = () => run(async () => { const r = await api('/ocr/queue', jsonOpts('POST', { weak: true })); toast(`${plural(r.queued, 'documento colocado', 'documentos colocados')} na fila para rever a leitura.`); });
   $('#bOcrAll').onclick = () => run(async () => { const r = await api('/ocr/queue', jsonOpts('POST', {})); toast(`${plural(r.queued, 'documento colocado', 'documentos colocados')} na fila de OCR.`); });
   $('#onlineLookup').onchange = (e) => run(() => api('/settings', jsonOpts('PUT', { onlineLookup: e.target.checked })), e.target.checked ? 'Consulta por DOI ativada.' : 'Consulta por DOI desativada.');
   $('#bReextract').onclick = () => run(async () => { await api('/maintenance/reextract', jsonOpts('POST')); toast('Reanálise iniciada em segundo plano.'); });

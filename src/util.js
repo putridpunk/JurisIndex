@@ -108,6 +108,28 @@ export function paragraphsOf(text) {
   return String(text ?? '').split(/\n+/).map((s) => s.replace(/\s+/g, ' ').trim()).filter((s) => /\p{L}{3,}/u.test(s));
 }
 
+/**
+ * Quantas «palavras» de um texto lido por OCR parecem palavras de verdade (só letras, com vogal, sem letras repetidas à toa
+ * nem maiúsculas no meio). Serve para comparar duas leituras da mesma página e para avisar de leituras fracas.
+ * @returns {{words:number, clean:number}}
+ */
+export function cleanWords(text) {
+  let words = 0, clean = 0;
+  for (const raw of String(text ?? '').split(/\s+/)) {
+    const w = raw.replace(/^[(«“"'\[]+|[.,;:!?)»”"'\]]+$/gu, '');
+    if (w.length < 3) continue;
+    words++;
+    if (/^[\d.,/º°ª-]+$/.test(w)) { clean++; continue; }
+    if (/^\p{L}[\p{L}'’-]*$/u.test(w) && /[aeiouáéíóúâêôãõàüy]/i.test(w) && !/(.)\1\1/u.test(w) && !/\p{Ll}\p{Lu}/u.test(w) && !/[^aeiouáéíóúâêôãõàüy\W\d_]{6,}/i.test(w)) clean++;
+  }
+  return { words, clean };
+}
+/** Percentagem de palavras limpas (0 a 100), ou -1 quando o texto é curto de mais para dizer. */
+export function textQuality(text) {
+  const { words, clean } = cleanWords(text);
+  return words < 25 ? -1 : Math.round((clean * 100) / words);
+}
+
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /**
  * Dentro de um texto, as palavras seguidas (numa só linha) que mais se parecem com uma passagem: serve para a assinalar ao abrir o documento.

@@ -1,6 +1,7 @@
 import { norm, STOPWORDS } from './util.js';
 import { analyzeLegal } from './legal.js';
 import { findDoi } from './lookup.js';
+import { findProcess, pieceKind } from './pieces.js';
 
 export const NATURES = [
   'Artigo científico', 'Legislação', 'Jurisprudência', 'Parecer', 'Dissertação', 'Tese',
@@ -47,24 +48,6 @@ const shoutedNames = (l) => { const w = l.trim().split(/\s+/); return w.length >
 /** Uma linha que parece frase ou resto de página (começa em minúscula, tem «•», número final, duas frases…) não serve de título. */
 const notTitle = (l) => /^[a-zà-ÿ0-9]/.test(l) || /^[^\p{L}\p{N}]/u.test(l) || /[­-]$/.test(l) || /[•·]|\s\d{1,4}$/.test(l) || (l.length > 100 && /[.!?]\s+[A-ZÀ-Ý]/.test(l)) || l.split(/\s+/).length > 20 || (l.split(/\s+/).filter((x) => x.length === 1).length / l.split(/\s+/).length) > 0.3 || shoutedNames(l);
 
-/** Número de processo («1356/19.7JAPRT», «293/26.3 PJPRT») nas primeiras linhas, escrito de forma uniforme. */
-const findProcess = (head) => { const m = /\b(\d{1,5}\/\d{2}\.\d)\s?((?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{2,8}(?:\.[A-Za-z0-9]{1,4})?)\b/.exec(head); return m ? (m[1] + m[2]).toUpperCase() : ''; };
-
-/**
- * Peças do processo penal (acusação, requerimento de abertura de instrução, arquivamento…), reconhecidas pelo que o texto diz
- * e não pelo nome do ficheiro. Devolve {tipo, nature} ou null. O cabeçalho do Ministério Público só conta no topo da página.
- */
-function pieceKind(head) {
-  const t = norm(head);
-  const top = t.slice(0, 3500);
-  if (/\b(requerer|requer|requerem)\b[\s\S]{0,400}?\babertura\s+(da\s+|de\s+)?instrucao/.test(t.slice(0, 1800)) || /requerimento de abertura de instrucao/.test(t.slice(0, 600))) return { tipo: 'Requerimento de abertura de instrução', nature: 'Peça processual' };
-  if (/ministerio publico|\bdiap\b|procuradoria da republica|servicos do ministerio publico/.test(t.slice(0, 450))) {
-    if (/deduz\w*\s+(a\s+)?acusacao|\bacusa\s+(em processo|para julgamento)|\bacusa-se\b|\bacuso\b|despacho de acusacao/.test(top)) return { tipo: 'Acusação do Ministério Público', nature: 'Peça processual' };
-    if (/\barquiva-se\b|determin\w*\s+o\s+arquivamento|\barquivamento\b|arquivar\s+os\s+autos/.test(top)) return { tipo: 'Despacho de arquivamento', nature: 'Despacho' };
-    return { tipo: 'Despacho do Ministério Público', nature: 'Despacho' };
-  }
-  return null;
-}
 
 function detectNature(head, title) {
   const t = norm(head + ' ' + title);

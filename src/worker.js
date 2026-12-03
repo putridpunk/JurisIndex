@@ -9,7 +9,7 @@ parentPort.on('message', async ({ id, type, payload }) => {
       send({ type: 'done', result: await extractText(payload.path, payload.ext) });
     } else if (type === 'ocr') {
       const { ocrFile } = await import('./ocr.js'); // carregado só quando necessário
-      const pages = await ocrFile(payload.path, payload.ext, payload.existing, payload.langs, (p) => send({ type: 'progress', progress: p }));
+      const pages = await ocrFile(payload.path, payload.ext, payload.existing, payload.langs, (p) => send({ type: 'progress', progress: p }), { redo: !!payload.redo });
       send({ type: 'done', result: { pages } });
     } else {
       throw new Error('Tarefa desconhecida: ' + type);
