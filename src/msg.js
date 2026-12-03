@@ -25,6 +25,7 @@ export function parseMsg(buf) {
   if (d.error) throw new Error('mensagem inválida');
   const attachments = [];
   for (const a of d.attachments || []) {
+    if (a.attachmentHidden) continue; // imagens embutidas no corpo (logótipos, assinaturas): não são anexos a guardar
     try {
       const f = reader.getAttachment(a);
       if (f?.content) attachments.push({ name: f.fileName || a.fileName || 'anexo', buffer: Buffer.from(f.content) });

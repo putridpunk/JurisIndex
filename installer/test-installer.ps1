@@ -25,7 +25,7 @@ Check (Test-Path "$dir\unins000.exe") 'desinstalador criado'
 Check (Test-Path $regKey) 'entrada em "Aplicações e funcionalidades" criada'
 
 Write-Host '2) Arrancar (como o atalho, sem janela) e usar'
-$env:JURIS_NO_BROWSER = '1'; $env:JURIS_IDLE_MS = '12000'
+$env:JURIS_NO_BROWSER = '1'; $env:JURIS_IDLE_MS = '90000' # margem larga: os passos 2 a 4 não podem ser apanhados pelo fecho automático
 Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
 Check (WaitFor { Ping } 40) 'a aplicação responde'
 Check (Running) 'processo JurisIndex.exe em execução'
@@ -51,6 +51,7 @@ Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" stop"
 Check (WaitFor { -not (Ping) -and -not (Running) } 20) 'a aplicação fechou'
 
 Write-Host '5) Fecho automático quando ninguém usa a aplicação'
+$env:JURIS_IDLE_MS = '12000'
 Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
 Check (WaitFor { Ping } 40) 'arrancou de novo'
 Check (WaitFor { -not (Running) } 90) 'fechou sozinha depois de ficar sem atividade'
@@ -67,5 +68,10 @@ Check (-not (Test-Path $regKey)) 'entrada em "Aplicações e funcionalidades" re
 Check ($null -eq (Get-ScheduledTask -TaskName JurisIndexPrazos -ErrorAction SilentlyContinue)) 'aviso diário de prazos removido'
 
 Remove-Item Env:JURIS_NO_BROWSER, Env:JURIS_IDLE_MS -ErrorAction SilentlyContinue
+# limpeza de segurança: se algum passo falhou a meio, não deixa restos (a pasta de dados não existia no início)
+Get-Process JurisIndex -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Test-Path "$dir\unins000.exe") { Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
+Remove-Item $dir, $data, $ocr -Recurse -Force -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName JurisIndexPrazos -Confirm:$false -ErrorAction SilentlyContinue
 if ($script:fail) { Write-Host "`n$($script:fail) verificação(ões) falharam." -ForegroundColor Red; exit 1 }
 Write-Host "`nTodas as verificações passaram."
