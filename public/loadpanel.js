@@ -110,10 +110,11 @@ export function loadPanel({ title = 'A processar…', total = 0, cancel = null, 
  * Envia um formulário e vai dando o progresso do envio (bytes). Devolve o JSON da resposta.
  * onProgress(0..1) só descreve o envio; depois do envio o servidor ainda lê o ficheiro (onSent é chamado nesse momento).
  */
-export function uploadForm(url, formData, { onProgress, onSent, signal } = {}) {
+export function uploadForm(url, formData, { onProgress, onSent, signal, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('POST', '/api' + url);
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
     x.responseType = 'text';
     x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
     x.upload.onload = () => { onProgress?.(1); onSent?.(); };
@@ -128,4 +129,21 @@ export function uploadForm(url, formData, { onProgress, onSent, signal } = {}) {
     signal?.addEventListener('abort', () => x.abort());
     x.send(formData);
   });
+}
+
+/** Identificador aleatório para acompanhar a leitura de um ficheiro no servidor (cabeçalho x-progress-id). */
+export const newProgressId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Pergunta ao servidor, de 0,4 em 0,4 s, em que página vai a leitura. Devolve a função que pára a consulta. */
+export function watchProgress(id, onChange) {
+  let on = true;
+  const tick = async () => {
+    if (!on) return;
+    try {
+      const p = await (await fetch('/api/uploads/progress/' + id)).json();
+      if (on && p && p.total) onChange(p);
+    } catch { /* sem rede por instantes: tenta outra vez */ }
+  };
+  const timer = setInterval(tick, 400);
+  return () => { on = false; clearInterval(timer); };
 }

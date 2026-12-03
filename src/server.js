@@ -9,6 +9,7 @@ import { FILES_DIR, TMP_DIR, splitKeywords } from './db.js';
 import { ptError, mapLimit } from './util.js';
 import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
+import { progressId, validProgressId, setProgress, getProgress, clearProgress } from './progress.js';
 import { NATURES, suggestMetadata } from './suggest.js';
 import { analyzeFile, importPath, sha256File, rmFile, placeFile, DATE_RE, inheritFromEmail } from './ingest.js';
 import { enqueueOcr, resumeOcr, ocrQueueLength, reextract, reextractAll, startBackground } from './jobs.js';
@@ -132,9 +133,9 @@ const tmpPath = (id) => {
 };
 
 /** Analisa um ficheiro já no disco (carregado ou descarregado) e prepara a revisão dos metadados. */
-async function processUpload(f, fileName) {
+async function processUpload(f, fileName, onProgress) {
   try {
-    const a = await analyzeFile(f.path, fileName);
+    const a = await analyzeFile(f.path, fileName, onProgress);
     await fs.writeFile(f.path + '.json', JSON.stringify({ fileName, ext: a.ext, mime: a.mime, size: f.size, sha256: a.sha, pages: a.pages, paged: a.paged, needsOcr: a.needsOcr, savedBy: a.suggestions.savedBy, fileCreated: a.suggestions.fileCreated }));
     const item = {
       uploadId: f.filename, fileName, ext: a.ext, size: f.size, warnings: a.warnings,
@@ -151,8 +152,8 @@ async function processUpload(f, fileName) {
 }
 
 /** Como processUpload, mas os anexos de um e-mail (EML/MSG) seguem logo a seguir, cada um como documento separado. */
-async function processUploadMany(f, fileName) {
-  const main = await processUpload(f, fileName);
+async function processUploadMany(f, fileName, onProgress) {
+  const main = await processUpload(f, fileName, onProgress);
   const items = [main];
   for (const a of main._attachments || []) {
     const id = crypto.randomBytes(16).toString('hex');
@@ -171,10 +172,21 @@ app.post(
   wrap(async (req, res) => {
     if (!req.files?.length) throw httpErr(400, 'Nenhum ficheiro recebido.');
     // vários ficheiros são lidos em paralelo (uma tarefa por thread de leitura); a ordem da resposta é a da seleção
-    const parts = await mapLimit(req.files, extractPool.size, (f) => processUploadMany(f, fixName(f.originalname)));
-    res.json(parts.flat());
+    const pid = progressId(req);
+    const onProgress = pid ? (p) => setProgress(pid, p) : undefined;
+    try {
+      const parts = await mapLimit(req.files, extractPool.size, (f) => processUploadMany(f, fixName(f.originalname), onProgress));
+      res.json(parts.flat());
+    } finally {
+      clearProgress(pid);
+    }
   }),
 );
+
+/** Progresso da leitura de um ficheiro em curso (página X de Y). Vazio se não houver, ou se o formato não tiver páginas. */
+app.get('/api/uploads/progress/:id', (req, res) => {
+  res.json(validProgressId(req.params.id) ? getProgress(req.params.id) : {});
+});
 
 app.delete(
   '/api/uploads/:id',
@@ -538,16 +550,23 @@ app.post(
       cleanMeta,
     };
     // vários ficheiros são lidos em paralelo; os iguais esperam pelo primeiro da seleção (que é o que fica guardado)
+    const pid = progressId(req);
     const shas = await mapLimit(files, 4, (f) => sha256File(f.path));
     const firstOf = new Map();
-    const out = await mapLimit(files, extractPool.size, (f, i) => {
-      const run = () => importPath(f.path, fixName(f.originalname), String(paths[i] || f.originalname).slice(0, 500), { ...opts, sha: shas[i] });
-      const prev = firstOf.get(shas[i]);
-      const p = prev ? prev.then(run, run) : run();
-      firstOf.set(shas[i], p);
-      return p;
-    });
-    res.json(out);
+    try {
+      const out = await mapLimit(files, extractPool.size, (f, i) => {
+        const name = fixName(f.originalname);
+        const onProgress = pid ? (p) => setProgress(pid, { ...p, file: name }) : undefined;
+        const run = () => importPath(f.path, name, String(paths[i] || f.originalname).slice(0, 500), { ...opts, sha: shas[i], onProgress });
+        const prev = firstOf.get(shas[i]);
+        const p = prev ? prev.then(run, run) : run();
+        firstOf.set(shas[i], p);
+        return p;
+      });
+      res.json(out);
+    } finally {
+      clearProgress(pid);
+    }
   }),
 );
 

@@ -54,10 +54,10 @@ async function lockSha(sha) {
 }
 
 /** Valida o ficheiro, extrai o texto (numa worker thread) e sugere os metadados. */
-export async function analyzeFile(filePath, fileName) {
+export async function analyzeFile(filePath, fileName, onProgress) {
   const { ext, mime } = await validateFile(filePath, fileName);
   const sha = await sha256File(filePath);
-  const x = await extractPool.run('extract', { path: filePath, ext });
+  const x = await extractPool.run('extract', { path: filePath, ext }, onProgress);
   return { ext, mime, sha, ...x, suggestions: suggestMetadata(x.text, x.info, fileName) };
 }
 
@@ -77,7 +77,7 @@ export async function importPath(filePath, fileName, rel, opts) {
       return { fileName, rel, status: 'duplicate', duplicateOf: dup };
     }
 
-    const x = await extractPool.run('extract', { path: filePath, ext });
+    const x = await extractPool.run('extract', { path: filePath, ext }, opts.onProgress);
     const s = inheritFromEmail(suggestMetadata(x.text, x.info, fileName), opts.parent);
     const parts = rel.split('/');
     const folder = parts.length > 1 ? parts[parts.length - 2] : '';
@@ -108,7 +108,7 @@ export async function importPath(filePath, fileName, rel, opts) {
     for (const a of x.attachments || []) {
       const tmp = path.join(TMP_DIR, crypto.randomBytes(16).toString('hex'));
       await fsp.writeFile(tmp, a.buffer);
-      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, sha: undefined, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
+      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, sha: undefined, onProgress: undefined, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
       if (r.status === 'imported') attached++;
     }
     return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached, near: near.map((n) => ({ id: n.id, title: n.title, similarity: n.similarity })) };

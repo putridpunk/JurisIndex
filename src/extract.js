@@ -107,7 +107,7 @@ export function decodeText(buf) {
   }
 }
 
-async function parsePdf(filePath) {
+async function parsePdf(filePath, onProgress) {
   const task = getDocument({
     data: new Uint8Array(await fs.readFile(filePath)),
     useSystemFonts: false, disableFontFace: true, isEvalSupported: false, verbosity: 0,
@@ -131,6 +131,7 @@ async function parsePdf(filePath) {
         chars += t.length;
       }
       pages.push(t);
+      onProgress?.({ done: i, total: last });
     }
     const meta = await pdf.getMetadata().catch(() => null);
     return { pages, info: meta?.info || {}, numPages: pdf.numPages, truncated: pdf.numPages > last };
@@ -162,7 +163,7 @@ async function readTextFile(filePath, warnings) {
  * Extrai o texto (por página nos PDF, em blocos nos restantes formatos) e os metadados incorporados.
  * Nunca lança por falta de texto: devolve avisos e `needsOcr`.
  */
-export async function extractText(filePath, ext) {
+export async function extractText(filePath, ext, onProgress) {
   const warnings = [];
   const info = {};
   let pages = [];
@@ -171,7 +172,7 @@ export async function extractText(filePath, ext) {
   let attachments = [];
   try {
     if (ext === 'pdf') {
-      const data = await parsePdf(filePath);
+      const data = await parsePdf(filePath, onProgress);
       pages = data.pages;
       paged = true;
       info.title = data.info.Title;

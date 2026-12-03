@@ -220,3 +220,53 @@ test('carregar vários ficheiros de uma vez mantém a ordem e a importação em 
   assert.equal(por('imported'), 3);
   assert.equal(por('duplicate'), 1);
 });
+
+/** PDF inventado com várias páginas, para o progresso da leitura. */
+async function pdfPaginas(n) {
+  const { default: PDFDocument } = await import('pdfkit');
+  return new Promise((resolve) => {
+    const d = new PDFDocument(), chunks = [];
+    d.on('data', (c) => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks)));
+    for (let i = 1; i <= n; i++) { if (i > 1) d.addPage(); d.fontSize(14).text(`Página número ${i} de um texto inventado sobre arrendamento e renda.`); }
+    d.end();
+  });
+}
+
+test('progresso da leitura: a extração de PDF reporta «página X de Y» até à última, também através da worker thread', async () => {
+  const { extractText } = await import('../src/extract.js');
+  const { extractPool } = await import('../src/pool.js');
+  const ficheiro = path.join(DATA, 'progresso.pdf');
+  fs.writeFileSync(ficheiro, await pdfPaginas(5));
+  const direto = [];
+  await extractText(ficheiro, 'pdf', (p) => direto.push(p));
+  assert.deepEqual(direto.map((p) => p.done), [1, 2, 3, 4, 5]);
+  assert.ok(direto.every((p) => p.total === 5));
+  const viaThread = [];
+  const r = await extractPool.run('extract', { path: ficheiro, ext: 'pdf' }, (p) => viaThread.push(p));
+  assert.equal(r.pages.length, 5);
+  assert.ok(viaThread.length >= 2, 'chega pelo menos a primeira e a última página');
+  assert.deepEqual(viaThread.at(-1), { done: 5, total: 5 });
+  // formatos sem páginas (texto) não reportam nada e continuam a funcionar
+  const txt = path.join(DATA, 'progresso.txt');
+  fs.writeFileSync(txt, 'Texto inventado sem páginas.');
+  const nada = [];
+  assert.ok((await extractText(txt, 'txt', (p) => nada.push(p))).text.includes('sem páginas'));
+  assert.equal(nada.length, 0);
+});
+
+test('progresso da leitura: o ecrã consulta-o por identificador; o que é inválido fica vazio e o registo limpa-se no fim', async () => {
+  const { setProgress, getProgress } = await import('../src/progress.js');
+  const id = 'ab12cd34ef56ab12cd34ef56ab12cd34';
+  assert.deepEqual((await j('/api/uploads/progress/' + id)).body, {});
+  setProgress(id, { done: 3, total: 9 });
+  assert.deepEqual((await j('/api/uploads/progress/' + id)).body, { done: 3, total: 9 });
+  assert.deepEqual((await j('/api/uploads/progress/nao-e-um-id')).body, {}, 'identificadores inválidos não devolvem nada');
+  // um carregamento com o cabeçalho acompanha-se e, no fim, o registo desaparece
+  const pid = 'cd34ef56ab12cd34ef56ab12cd34ef56';
+  const f = new FormData();
+  f.append('files', new Blob([await pdfPaginas(3)]), 'tres-paginas.pdf');
+  const up = (await j('/api/uploads', { method: 'POST', headers: { 'x-progress-id': pid }, body: f })).body;
+  assert.equal(up[0].pages, 3);
+  assert.deepEqual(getProgress(pid), {}, 'o registo é limpo quando o ficheiro fica lido');
+  assert.deepEqual((await j('/api/uploads/progress/' + pid)).body, {});
+});

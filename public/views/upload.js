@@ -1,6 +1,6 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, fmtDate, getSettings } from '../core.js';
 import { nearChip } from '../nearchip.js';
-import { loadPanel, uploadForm } from '../loadpanel.js';
+import { loadPanel, uploadForm, newProgressId, watchProgress } from '../loadpanel.js';
 import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest } from '../components.js';
 
 const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
@@ -205,7 +205,9 @@ export default async function uploadView() {
       fd.append('folderCategory', opts.folderCategory ? '1' : '');
       fd.append('tag', opts.tag);
       fd.append('ocr', opts.ocr ? '1' : '');
-      return api('/import', { method: 'POST', body: fd });
+      const pid = newProgressId();
+      const stopWatch = watchProgress(pid, (p) => { current = `${p.file}: página ${p.done} de ${p.total}`; tick(); });
+      try { return await api('/import', { method: 'POST', body: fd, headers: { 'x-progress-id': pid } }); } finally { stopWatch(); }
     };
     for (let i = 0; i < items.length && !cancelled;) {
       const batch = []; let bytes = 0;
@@ -255,9 +257,9 @@ export default async function uploadView() {
     $('#queue').append(panel.el);
     const state = files.map(() => 0); // 0..1 de cada ficheiro: metade o envio, metade a leitura no servidor
     let done = 0, next = 0, shown = 0, failed = 0;
-    const names = new Set();
+    const details = new Map(); // ficheiro em curso → o que está a acontecer com ele
     const refresh = (status) => {
-      panel.set({ fraction: state.reduce((a, b) => a + b, 0) / files.length, done, count: files.length, status: status || `A ler: ${[...names].join(', ')}` });
+      panel.set({ fraction: state.reduce((a, b) => a + b, 0) / files.length, done, count: files.length, status: status || [...details.values()].join(' · ') });
     };
     refresh('A enviar para a biblioteca…');
     let facets = null;
@@ -265,20 +267,28 @@ export default async function uploadView() {
       while (next < files.length && !stopped) {
         const i = next++;
         const file = files[i];
-        names.add(file.name);
+        details.set(i, `A enviar ${file.name}…`);
         const fd = new FormData();
         fd.append('files', file);
+        const pid = newProgressId();
+        let stopWatch = () => {};
         try {
           const res = await uploadForm('/uploads', fd, {
+            headers: { 'x-progress-id': pid },
             onProgress: (p) => { state[i] = p * 0.5; refresh(); },
-            onSent: () => { state[i] = 0.5; refresh(`A extrair o texto de ${file.name}…`); },
+            onSent: () => {
+              state[i] = 0.5; details.set(i, `A extrair o texto de ${file.name}…`); refresh();
+              // nos PDF, o servidor diz em que página vai: a segunda metade da barra acompanha-o
+              stopWatch = watchProgress(pid, (p) => { state[i] = 0.5 + 0.5 * Math.min(1, p.done / p.total); details.set(i, `${file.name}: página ${p.done} de ${p.total}`); refresh(); });
+            },
           });
           facets = facets || (await getFacets());
           if (!$('#sugnote') && res.some((u) => !u.error)) $('#queue').insertAdjacentHTML('afterbegin', '<div class="notice info" id="sugnote" style="margin-top:18px">Os campos assinalados com <span class="sugg">Sugerido — confirme</span> foram preenchidos automaticamente a partir do conteúdo do documento. Reveja-os e corrija o que for necessário antes de guardar.</div>');
           for (const u of res) { addCard(u, facets); shown++; }
           updateSaveBar();
         } catch (e) { failed++; toast(`${file.name}: ${e.message}`, true); }
-        names.delete(file.name);
+        stopWatch();
+        details.delete(i);
         state[i] = 1; done++;
         refresh(done === files.length ? 'Concluído.' : undefined);
       }
