@@ -26,6 +26,7 @@ import clauses from './views/clauses.js';
 import citationMap from './views/map.js';
 import decisions from './views/decisions.js';
 import audiencia from './views/audiencia.js';
+import processo from './views/processo.js';
 import { startTutorial } from './tutorial.js';
 
 initA11y();
@@ -53,6 +54,7 @@ const routes = [
   [/^\/mapa$/, citationMap, '/mapa'],
   [/^\/decisoes$/, decisions, '/decisoes'],
   [/^\/audiencia$/, audiencia, '/colecoes'],
+  [/^\/processo$/, processo, '/library'],
   [/^\/doc\/(\d+)$/, docView, '/library'],
 ];
 

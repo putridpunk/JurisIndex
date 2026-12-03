@@ -88,6 +88,83 @@ test('bibliotecas anteriores: o tipo de peça é calculado em segundo plano', as
   assert.equal((await j('/api/documents/' + d.id)).body.piece, 'Contestação');
 });
 
+/** Ficheiro .msg mínimo (contentor CFB v3 com sectores de 512 bytes): só os campos de texto que a aplicação lê. */
+function makeMsg({ subject, body, sender }) {
+  const SEC = 512, END = 0xfffffffe, FREE = 0xffffffff, NONE = 0xffffffff;
+  const utf16 = (s) => Buffer.from(s, 'utf16le');
+  const streams = [
+    ['__properties_version1.0', Buffer.alloc(32)],
+    ['__substg1.0_0037001F', utf16(subject)], ['__substg1.0_1000001F', utf16(body)], ['__substg1.0_0C1A001F', utf16(sender)],
+  ].map(([name, data]) => [name, data, Math.max(4096, Math.ceil(data.length / SEC) * SEC)]); // 4096+: evita o «mini stream»
+  const dirCount = 1 + streams.length, dirSecs = Math.ceil(dirCount / 4);
+  const dataSecs = streams.map(([, , size]) => size / SEC);
+  const total = 1 + dirSecs + dataSecs.reduce((a, b) => a + b, 0); // 1 sector de FAT
+  const fat = Buffer.alloc(SEC, 0xff);
+  const setFat = (i, v) => fat.writeUInt32LE(v >>> 0, i * 4);
+  setFat(0, 0xfffffffd); // o próprio sector da FAT
+  for (let i = 0; i < dirSecs; i++) setFat(1 + i, i + 1 < dirSecs ? 2 + i : END);
+  let next = 1 + dirSecs;
+  const starts = dataSecs.map((n) => { const s = next; for (let i = 0; i < n; i++) setFat(s + i, i + 1 < n ? s + i + 1 : END); next += n; return s; });
+  const entry = (name, type, left, right, child, start, size) => {
+    const e = Buffer.alloc(128);
+    e.write(name, 0, 'utf16le'); e.writeUInt16LE((name.length + 1) * 2, 64);
+    e[66] = type; e[67] = 1;
+    e.writeUInt32LE(left, 68); e.writeUInt32LE(right, 72); e.writeUInt32LE(child, 76);
+    e.writeUInt32LE(start, 116); e.writeUInt32LE(size, 120);
+    return e;
+  };
+  const dir = [entry('Root Entry', 5, NONE, NONE, 1, END, 0), ...streams.map(([n, d], i) => entry(n, 2, NONE, i + 2 <= streams.length ? i + 2 : NONE, NONE, starts[i], dataSecs[i] * SEC))];
+  while (dir.length < dirSecs * 4) dir.push(Buffer.alloc(128));
+  for (const e of dir.slice(dirCount)) e.writeUInt32LE(NONE, 68), e.writeUInt32LE(NONE, 72), e.writeUInt32LE(NONE, 76);
+  const head = Buffer.alloc(SEC, 0);
+  Buffer.from('d0cf11e0a1b11ae1', 'hex').copy(head, 0);
+  head.writeUInt16LE(0x3e, 24); head.writeUInt16LE(3, 26); head.writeUInt16LE(0xfffe, 28); head.writeUInt16LE(9, 30); head.writeUInt16LE(6, 32);
+  head.writeUInt32LE(1, 44); head.writeUInt32LE(1, 48); head.writeUInt32LE(4096, 56); head.writeUInt32LE(END, 60); head.writeUInt32LE(END, 68);
+  head.fill(0xff, 76); head.writeUInt32LE(0, 76); // DIFAT[0] = sector 0 (a FAT)
+  const dataBufs = streams.map(([, d, size]) => Buffer.concat([d, Buffer.alloc(size - d.length)]));
+  const out = Buffer.concat([head, fat, ...dir, ...dataBufs]);
+  assert.equal(out.length, SEC * (1 + total));
+  return out;
+}
+
+test('.msg do Outlook: lê o assunto, o remetente e o texto da mensagem', async () => {
+  const buf = makeMsg({ subject: 'Prazo da contestação do processo 12/24.1T8TST', sender: 'Ana Exemplo', body: 'Boa tarde, a contestação deve ser entregue até sexta-feira. Cumprimentos.' });
+  const { parseMsg } = await import('../src/msg.js');
+  const m = parseMsg(buf);
+  assert.equal(m.subject, 'Prazo da contestação do processo 12/24.1T8TST');
+  assert.equal(m.from, 'Ana Exemplo');
+  assert.match(m.text, /contestação deve ser entregue até sexta-feira/);
+  // e o percurso completo: carregar, rever e guardar
+  const f = new FormData();
+  f.append('files', new Blob([buf]), 'aviso.msg');
+  const up = (await j('/api/uploads', { method: 'POST', body: f })).body[0];
+  assert.ok(up.uploadId, 'o .msg é aceite');
+  const doc = (await send('POST', '/api/documents', { uploadId: up.uploadId, ...up.suggestions })).body;
+  assert.equal(doc.nature, 'E-mail');
+  const found = (await j('/api/search?q=sexta-feira')).body;
+  assert.ok(found.results.some((r) => r.id === doc.id), 'o texto da mensagem é pesquisável');
+});
+
+test('exportação para o Zotero: BibTeX e RIS bem formados, com caracteres especiais e várias entradas', async () => {
+  const a = await ingest('ref-a.txt', 'Estudo sobre a prescrição\nAutor: Maria Santos\nResumo\nEste texto estuda a prescrição & a caducidade (100% do prazo) no regime de {chaves}.');
+  const b = await ingest('ref-b.txt', 'Outro estudo sobre responsabilidade civil\nAutor: João Pereira\nResumo\nTexto sobre responsabilidade.');
+  const ids = `${a.id},${b.id}`;
+  const bib = await (await fetch(`${base}/api/export?format=bibtex&ids=${ids}`)).text();
+  const entries = bib.split(/^@/m).filter(Boolean);
+  assert.equal(entries.length, 2);
+  for (const e of entries) {
+    assert.equal((e.match(/\{/g) || []).length, (e.match(/\}/g) || []).length, 'chavetas equilibradas');
+    assert.match(e, /^\w+\{[a-z0-9_]+,\n/, 'tipo e chave de citação');
+  }
+  assert.equal(new Set(entries.map((e) => e.split(',')[0])).size, 2, 'chaves únicas');
+  const ris = await (await fetch(`${base}/api/export?format=ris&ids=${ids}`)).text();
+  const lines = ris.split('\r\n').filter(Boolean);
+  assert.ok(lines.every((l) => /^[A-Z][A-Z0-9]  - /.test(l)), 'todas as linhas são «XX  - valor»');
+  assert.equal(lines.filter((l) => l.startsWith('TY  - ')).length, 2);
+  assert.equal(lines.filter((l) => l.startsWith('ER  - ')).length, 2);
+  assert.equal(lines.filter((l) => l.startsWith('TI  - ')).length, 2);
+});
+
 test('leitura fraca: o filtro, a contagem e a fila só apanham o que foi lido por OCR com pouco texto ou muitos erros', async () => {
   const a = await ingest('digitalizado-a.txt', 'Texto curto de teste.');
   const b = await ingest('digitalizado-b.txt', 'O arrendatário obriga-se a pagar a renda mensal até ao dia oito de cada mês, nos termos do contrato celebrado entre as partes. '.repeat(8));

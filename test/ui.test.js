@@ -863,3 +863,56 @@ test('interface: «Onde mais aparece» nos excertos mostra os outros documentos 
   assert.match(await page.locator('.related').first().textContent(), /posse/, 'mostra os trechos onde as palavras aparecem');
   await page.close();
 });
+
+async function pdfDoc(text, title) {
+  const pdf = await new Promise((resolve) => {
+    const d = new PDFDocument(), chunks = [];
+    d.on('data', (c) => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks)));
+    d.fontSize(14).text(text); d.end();
+  });
+  const f = new FormData();
+  f.append('files', new Blob([pdf]), title + '.pdf');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  return (await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title }) })).json());
+}
+
+test('interface: num PDF real, a pesquisa assinala as palavras e a frase vinda de «Onde mais aparece» fica sublinhada no texto', { skip, timeout: 90000 }, async () => {
+  const doc = await pdfDoc('Cláusula quinta. O arrendatário obriga-se a pagar a renda mensal até ao dia oito de cada mês.', 'PDF com frase');
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/doc/${doc.id}?q=renda%20mensal`);
+  await page.waitForSelector('.pdfv-page canvas', { timeout: 20000 });
+  await page.waitForSelector('.pdfv-found', { timeout: 15000 });
+  assert.ok((await page.locator('.pdfv-found').count()) >= 1, 'as palavras pesquisadas ficam assinaladas no PDF');
+  await page.goto(`${base}/#/doc/${doc.id}?frase=${encodeURIComponent('obriga-se a pagar a renda mensal')}`);
+  await page.reload(); // o PDF é desenhado de raiz, só com a frase
+  await page.waitForSelector('.pdfv-found.now', { timeout: 20000 });
+  assert.equal(await page.inputValue('#pdfq'), 'obriga-se a pagar a renda mensal', 'a frase exata fica na pesquisa do visualizador');
+  assert.ok((await page.locator('.pdfv-found').count()) >= 1, 'a frase fica assinalada no PDF');
+  await page.close();
+});
+
+test('interface: a página do processo lista as peças por ordem de data e cria a coleção', { skip, timeout: 90000 }, async () => {
+  const mk = async (name, text) => {
+    const f = new FormData();
+    f.append('files', new Blob([Buffer.from(text, 'utf8')]), name);
+    const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+    return (await (await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: name.replace('.txt', '') }) })).json());
+  };
+  const a = await mk('Petição do processo UI.txt', 'Exmo. Senhor Doutor Juiz de Direito\nProcesso n.º 321/24.5T8UIX\nPetição inicial\nA Autora vem propor a presente ação.');
+  const b = await mk('Contestação do processo UI.txt', 'Exmo. Senhor Doutor Juiz de Direito\nProcesso n.º 321/24.5T8UIX\nContestação\nA Ré vem contestar a ação.');
+  const hdr = { 'content-type': 'application/json' };
+  await fetch(base + `/api/documents/${b.id}/field`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ field: 'date', value: '2024-05-10' }) });
+  await fetch(base + `/api/documents/${a.id}/field`, { method: 'PATCH', headers: hdr, body: JSON.stringify({ field: 'date', value: '2024-03-01' }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/processo?n=321/24.5T8UIX`);
+  await page.waitForSelector('table.docs tbody tr', { timeout: 15000 });
+  const rows = await page.locator('table.docs tbody tr').allTextContents();
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /Petição inicial/);
+  assert.match(rows[1], /Contestação/);
+  await page.click('#mkCol');
+  await page.waitForURL(/#\/library\?.*collection=/, { timeout: 15000 });
+  const cols = await (await fetch(base + '/api/collections')).json();
+  assert.equal(cols.find((c) => c.name === 'Processo 321/24.5T8UIX')?.n, 2);
+  await page.close();
+});
