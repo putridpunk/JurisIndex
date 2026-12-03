@@ -89,12 +89,14 @@ test('bibliotecas anteriores: o tipo de peça é calculado em segundo plano', as
 });
 
 /** Ficheiro .msg mínimo (contentor CFB v3 com sectores de 512 bytes): só os campos de texto que a aplicação lê. */
-function makeMsg({ subject, body, sender }) {
+function makeMsg({ subject, body, sender, html }) {
   const SEC = 512, END = 0xfffffffe, FREE = 0xffffffff, NONE = 0xffffffff;
   const utf16 = (s) => Buffer.from(s, 'utf16le');
   const streams = [
     ['__properties_version1.0', Buffer.alloc(32)],
-    ['__substg1.0_0037001F', utf16(subject)], ['__substg1.0_1000001F', utf16(body)], ['__substg1.0_0C1A001F', utf16(sender)],
+    ['__substg1.0_0037001F', utf16(subject)], ['__substg1.0_0C1A001F', utf16(sender)],
+    ...(body ? [['__substg1.0_1000001F', utf16(body)]] : []),
+    ...(html ? [['__substg1.0_10130102', Buffer.from(html, 'utf8')]] : []), // corpo só em HTML (newsletters)
   ].map(([name, data]) => [name, data, Math.max(4096, Math.ceil(data.length / SEC) * SEC)]); // 4096+: evita o «mini stream»
   const dirCount = 1 + streams.length, dirSecs = Math.ceil(dirCount / 4);
   const dataSecs = streams.map(([, , size]) => size / SEC);
@@ -143,6 +145,15 @@ test('.msg do Outlook: lê o assunto, o remetente e o texto da mensagem', async 
   assert.equal(doc.nature, 'E-mail');
   const found = (await j('/api/search?q=sexta-feira')).body;
   assert.ok(found.results.some((r) => r.id === doc.id), 'o texto da mensagem é pesquisável');
+});
+
+test('.msg só com corpo em HTML: converte o HTML em texto pesquisável', async () => {
+  const buf = makeMsg({ subject: 'Boletim de novidades', sender: 'Secretaria', html: '<html><body><h1>Boletim</h1><p>Foi publicada a nova <b>portaria</b> sobre taxas.</p><br><br><br><p>Cumprimentos</p></body></html>' });
+  const { parseMsg } = await import('../src/msg.js');
+  const m = parseMsg(buf);
+  assert.match(m.text, /Foi publicada a nova portaria sobre taxas/);
+  assert.doesNotMatch(m.text, /<[a-z]/i, 'sem etiquetas HTML');
+  assert.doesNotMatch(m.text, /\n{3,}/, 'sem linhas em branco a mais');
 });
 
 test('exportação para o Zotero: BibTeX e RIS bem formados, com caracteres especiais e várias entradas', async () => {

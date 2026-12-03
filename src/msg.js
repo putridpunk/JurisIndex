@@ -1,7 +1,22 @@
 /** Leitura de mensagens do Outlook (.msg): texto, dados principais e anexos. */
 import mod from '@kenjiuno/msgreader';
+import { htmlToText } from './textconv.js';
 
 const MsgReader = mod.default ?? mod;
+
+// muitos e-mails (newsletters, por exemplo) só têm corpo em HTML: converte-o em texto
+function bodyText(d) {
+  const plain = String(d.body || '').replace(/\r\n/g, '\n').trim();
+  if (plain) return plain;
+  if (d.html?.length) {
+    const raw = Buffer.from(d.html);
+    let s = raw.toString('utf8');
+    if (s.includes('�')) s = raw.toString('latin1'); // não era UTF-8
+    const t = htmlToText(s).text;
+    if (t) return t.replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  return String(d.preview || '').trim();
+}
 
 export function parseMsg(buf) {
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
@@ -21,7 +36,7 @@ export function parseMsg(buf) {
     from: d.senderName || d.senderEmail || '',
     to: (d.recipients || []).map((r) => r.name || r.email).filter(Boolean).join('; '),
     date: date && !isNaN(new Date(date)) ? new Date(date).toISOString().slice(0, 10) : '',
-    text: String(d.body || '').replace(/\r\n/g, '\n').trim(),
+    text: bodyText(d),
     attachments,
   };
 }
