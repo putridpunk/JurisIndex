@@ -792,6 +792,46 @@ test('interface: o painel avisa dos diplomas revogados ainda citados e a ficha t
   await fetch(base + '/api/diploma-checks?key=decreto-lei:47344:1966', { method: 'DELETE' });
 });
 
+test('interface: a pesquisa por significado aceita várias coleções (ou todas menos elas) e pode ser guardada', { skip, timeout: 90000 }, async () => {
+  const hdr = { 'content-type': 'application/json' };
+  const set = (o) => fetch(base + '/api/settings', { method: 'PUT', headers: hdr, body: JSON.stringify(o) });
+  const mk = async (name) => (await (await fetch(base + '/api/collections', { method: 'POST', headers: hdr, body: JSON.stringify({ name }) })).json()).id;
+  const c1 = await mk('Processo A do significado'), c2 = await mk('Processo B do significado');
+  const d = await ingestTxt('Documento do significado', 'Texto sobre a renda do arrendamento, suficiente para o teste da pesquisa por significado.');
+  const pedidos = [];
+  try {
+    await set({ aiEnabled: true, aiUrl: 'http://127.0.0.1:9', aiModel: 'modelo-qualquer', aiEmbedModel: 'modelo-embed' });
+    const page = await ctx.newPage();
+    await page.route('**/api/semantic/search?*', (route) => {
+      pedidos.push(decodeURIComponent(route.request().url()));
+      route.fulfill({ json: { scope: 'docs', collection: c1, collections: [c1, c2], except: true, results: [{ id: d.id, title: d.title, ext: 'txt', score: 0.8, page: 0, snippet: 'renda do arrendamento', keywords: [], tags: [] }] } });
+    });
+    await page.goto(`${base}/#/search`);
+    await page.locator('input[name=modo][value=sentido]').check();
+    await page.locator('#colecoes input[name=col]', { hasText: '' }).first().waitFor();
+    await page.locator('#colecoes label', { hasText: 'Processo A do significado' }).locator('input').check();
+    await page.locator('#colecoes label', { hasText: 'Processo B do significado' }).locator('input').check();
+    await page.locator('#colmodo').selectOption('except');
+    await page.locator('#bigq').fill('renda do arrendamento');
+    await page.locator('#sf .bigsearch button').click();
+    await page.locator('#saveSearchBtn').waitFor();
+    assert.ok(pedidos.at(-1).includes(`collection=${c1},${c2}`) && pedidos.at(-1).includes('collectionMode=except'), pedidos.at(-1));
+    assert.equal(await page.locator('#colmodo').inputValue(), 'except', 'o modo mantém-se depois de pesquisar');
+    assert.equal(await page.locator('#colecoes input:checked').count(), 2);
+    assert.deepEqual(await axeBad(page), []);
+    await page.locator('#saveSearchBtn').click();
+    await page.locator('dialog[open] input[name=name]').fill('Renda sem os processos');
+    await page.locator('dialog[open] button.primary').click();
+    await page.locator('.savedchip', { hasText: 'Renda sem os processos' }).getByText('significado').waitFor();
+    await page.locator('.savedchip a', { hasText: 'Renda sem os processos' }).click();
+    await page.locator('#colecoes input:checked').first().waitFor();
+    assert.equal(await page.locator('input[name=modo][value=sentido]').isChecked(), true);
+    assert.equal(await page.locator('#colmodo').inputValue(), 'except');
+    await page.locator('.savedchip', { hasText: 'Renda sem os processos' }).locator('[data-del]').click();
+    await page.close();
+  } finally { await set({ aiEnabled: false, aiModel: '', aiUrl: '', aiEmbedModel: '' }); }
+});
+
 test('interface: «Onde mais aparece» nos excertos mostra os outros documentos com as mesmas palavras e avisa que o significado está desligado', { skip, timeout: 90000 }, async () => {
   const hdr = { 'content-type': 'application/json' };
   const frase = 'A usucapião exige posse pública pacífica e continuada durante vinte anos';

@@ -342,14 +342,17 @@ export function mountExtra2(app, c) {
     if (!q) throw httpErr(400, 'Escreva o que procura.');
     const scope = ['excerpts', 'clauses'].includes(req.query.scope) ? req.query.scope : 'docs';
     // «collection»: restringe a pesquisa aos documentos de uma coleção (não se aplica às cláusulas)
-    let docIds = null;
+    // pode indicar várias coleções separadas por vírgulas; com collectionMode=except pesquisa em tudo menos nelas
+    let docIds = null, cids = [];
+    const except = req.query.collectionMode === 'except';
     if (req.query.collection) {
-      const cid = Number(req.query.collection);
-      if (!Number.isInteger(cid) || !store.getCollection(cid)) throw httpErr(404, 'Coleção não encontrada.');
-      docIds = store.search({ collection: String(cid), unlimited: true }).results.map((d) => d.id);
+      cids = [...new Set(String(req.query.collection).split(',').map((s) => s.trim()).filter(Boolean).map(Number))];
+      if (!cids.length || cids.some((c) => !Number.isInteger(c) || !store.getCollection(c))) throw httpErr(404, 'Coleção não encontrada.');
+      const inCols = new Set(cids.flatMap((c) => store.search({ collection: String(c), unlimited: true }).results.map((d) => d.id)));
+      docIds = except ? store.search({ unlimited: true }).results.map((d) => d.id).filter((id) => !inCols.has(id)) : [...inCols];
     }
     const opts = { ...semCfg(), docIds };
-    try { res.json({ scope, collection: docIds ? Number(req.query.collection) : 0, results: scope === 'docs' ? await semSearch(q, opts) : await semItems(q, scope, opts) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
+    try { res.json({ scope, collection: cids[0] || 0, collections: cids, except: !!(cids.length && except), results: scope === 'docs' ? await semSearch(q, opts) : await semItems(q, scope, opts) }); } catch (e) { throw httpErr(422, ptError(e, 'A pesquisa por significado não respondeu.')); }
   }));
   /** «Onde mais aparece»: passagens de outros documentos com as mesmas palavras e, se a pesquisa por significado estiver ligada, com sentido parecido. */
   app.get('/api/annotations/:id/similar', wrap(async (req, res) => {

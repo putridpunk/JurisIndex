@@ -422,6 +422,7 @@ function withNews(list) {
   return list.map((x) => {
     let news = 0;
     try {
+      if (new URLSearchParams(x.query).get('modo') === 'sentido') return { ...x, news };
       const p = searchParams(Object.fromEntries(new URLSearchParams(x.query)));
       news = store.search({ ...p, addedAfter: x.seenAt, page: '1', pageSize: '1', cursor: '', idsOnly: false, unlimited: false }).total;
     } catch { /* uma pesquisa antiga que já não é válida não deve estragar a lista */ }

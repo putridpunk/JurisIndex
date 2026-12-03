@@ -317,6 +317,22 @@ test('pesquisa por significado numa coleção; «onde mais aparece» num excerto
   assert.ok(so.body.results.some((d) => d.id === a.id));
   assert.equal((await j(`/api/semantic/search?q=${q}&collection=99999`)).status, 404);
   assert.equal((await j(`/api/semantic/search?q=${q}&collection=abc`)).status, 404);
+  // várias coleções e «tudo menos estas»
+  const col2 = (await send('POST', '/api/collections', { name: 'Processo da seguradora' })).body;
+  await send('POST', '/api/bulk', { ids: [c.id], action: 'addToCollection', value: col2.id });
+  const duas = await j(`/api/semantic/search?q=${q}&collection=${col.id},${col2.id}`);
+  assert.deepEqual(duas.body.collections, [col.id, col2.id]);
+  assert.ok(duas.body.results.some((d) => d.id === a.id) && duas.body.results.some((d) => d.id === c.id), 'a união das duas coleções');
+  const menos = await j(`/api/semantic/search?q=${q}&collection=${col.id}&collectionMode=except`);
+  assert.equal(menos.body.except, true);
+  assert.ok(menos.body.results.some((d) => d.id === c.id) && menos.body.results.every((d) => ![a.id, b.id].includes(d.id)), 'tudo menos a coleção');
+  assert.equal((await j(`/api/semantic/search?q=${q}&collection=${col.id},99999`)).status, 404);
+  // pesquisa por significado guardada: aparece na lista e não conta «novos» (que só existem nas pesquisas por palavras)
+  const gs = await send('POST', '/api/saved-searches', { name: 'Renda por significado', route: '/search', query: `modo=sentido&q=${q}&colecao=${col.id}` });
+  assert.equal(gs.status, 201);
+  const lista = (await j('/api/saved-searches')).body.find((s) => s.id === gs.body.id);
+  assert.equal(lista.news, 0);
+  await send('DELETE', `/api/saved-searches/${gs.body.id}`);
 
   const ex = (await send('POST', `/api/documents/${a.id}/annotations`, { kind: 'excerpt', quote: 'O arrendatário deve pagar a renda ao senhorio no prazo fixado', page: 0 })).body;
   const sim = await j(`/api/annotations/${ex.id}/similar`);
