@@ -22,6 +22,7 @@ Check (Test-Path "$dir\app\src\server.js") 'ficheiros da aplicação instalados'
 Check (Test-Path "$dir\app\node_modules\pdfjs-dist") 'dependências instaladas'
 Check (Test-Path "$dir\app\node_modules\pdfjs-dist\wasm\jbig2.wasm") 'descodificador de digitalizações JBIG2 instalado'
 Check (Test-Path "$dir\unins000.exe") 'desinstalador criado'
+Check (Test-Path "$dir\LICENSE") 'texto da licença instalado'
 Check (Test-Path $regKey) 'entrada em "Aplicações e funcionalidades" criada'
 
 Write-Host '2) Arrancar (como o atalho, sem janela) e usar'

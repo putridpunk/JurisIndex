@@ -19,6 +19,7 @@ Copy-Item build\JurisIndex.ico $stage
 Copy-Item src, public -Destination "$stage\app" -Recurse
 Copy-Item package.json, package-lock.json, README.md, installer\launcher.js -Destination "$stage\app"
 Copy-Item installer\JurisIndex.vbs $stage
+Copy-Item LICENSE $stage
 
 Write-Host "A instalar as dependências (só as necessárias em produção)..."
 Push-Location "$stage\app"

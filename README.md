@@ -40,13 +40,23 @@ Se um PDF não aparecer nas pesquisas, é provável que seja uma digitalização
 - Faça **cópias de segurança** em «Manutenção» e guarde-as **fora do computador** (disco externo ou outra pasta na nuvem). Pode ativar a cópia automática para uma pasta à sua escolha.
 - Ao atualizar para uma versão nova, a aplicação faz sozinha uma cópia da biblioteca antes de a migrar.
 
+**O que a aplicação ainda não faz (importante):**
+
+- **Não tem bloqueio por palavra-passe e a biblioteca não é cifrada.** Quem puder entrar na sua conta do Windows, ou ficar com o disco, consegue abrir os documentos. Se tem documentos sensíveis (por exemplo, de clientes ou processos), proteja o computador: use uma palavra-passe forte no Windows, bloqueie o ecrã quando se ausentar e ative a cifra do disco (BitLocker, em «Cifragem do dispositivo»).
+- **As cópias de segurança também não são cifradas.** Guarde-as num sítio que só você controla.
+- A aplicação responde apenas neste computador (endereço `127.0.0.1`), mas outras contas de utilizador do mesmo computador podem, em teoria, aceder-lhe enquanto estiver aberta. Feche-a quando terminar.
+
 ## Assistente e pesquisa por significado (opcionais)
 
 Se tiver o programa gratuito [Ollama](https://ollama.com) instalado, a aplicação pode **resumir** um documento, **explicá-lo em linguagem simples**, responder a perguntas sobre um processo e pesquisar **pelo sentido** (encontra «cessação do contrato» mesmo que o texto diga «resolução do arrendamento»). Tudo corre no seu computador e vem **desligado**; ative-o em «Manutenção». O assistente pode enganar-se: confirme sempre no texto do documento.
 
 ## Desinstalar
 
-Use **«Aplicações e funcionalidades»** do Windows (ou o atalho «Desinstalar o JurisIndex»), **com a aplicação fechada**. Atenção: apaga também a biblioteca (documentos, fichas, notas e excertos), depois de lhe pedir confirmação. Faça antes uma cópia de segurança em «Manutenção». As cópias guardadas noutras pastas não são apagadas.
+Use **«Aplicações e funcionalidades»** do Windows (em «Definições»), o atalho «Desinstalar o JurisIndex» do menu Iniciar ou o ficheiro `unins000.exe` da pasta da aplicação, **com a aplicação fechada**. Se estiver aberta, o desinstalador pára e avisa-o de que tem de a fechar primeiro, sem apagar nada. Atenção: remove **tudo** o que pertence ao JurisIndex (ficheiros da aplicação, atalhos, aviso diário de prazos, cache do OCR e a biblioteca com documentos, fichas, notas e excertos), depois de lhe pedir confirmação. Faça antes uma cópia de segurança em «Manutenção». As cópias guardadas noutras pastas não são apagadas.
+
+## Licença
+
+O JurisIndex é de **uso livre e gratuito, mas não comercial**, ao abrigo da licença [PolyForm Noncommercial 1.0.0](LICENSE). Pode usá-lo, estudá-lo e modificá-lo para uso pessoal, estudo e investigação, e é de uso livre para instituições de ensino, organizações de caridade e organismos públicos. **Não pode ser usado para fins comerciais**, por exemplo, para trabalho remunerado numa empresa ou num escritório, nem vendido ou incluído num produto pago. Para um uso comercial, peça autorização ao autor. O texto oficial está em [LICENSE](LICENSE) (em inglês, é o único que vale juridicamente) e é mostrado, com um resumo em português, durante a instalação. O programa é fornecido «tal como está», sem garantias.
 
 ## Dúvidas ou problemas
 

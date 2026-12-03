@@ -15,6 +15,8 @@ AppPublisher=JurisIndex
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
+; página de licença: uso livre, mas não comercial (resumo em português e texto oficial em inglês)
+LicenseFile=Licenca.txt
 OutputDir=..\dist
 OutputBaseFilename=JurisIndex-Setup-{#AppVersion}
 SetupIconFile=..\build\JurisIndex.ico
