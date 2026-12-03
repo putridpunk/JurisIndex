@@ -393,6 +393,12 @@ test('interface: «Ir para…» também faz ações (novo prazo, nova coleção)
   await page.waitForFunction(() => !document.querySelector('.checklist'));
   assert.equal((await (await fetch(base + '/api/settings')).json()).checklistHidden, true);
   await page.goto(`${base}/#/ajuda`);
+  const contacto = page.locator('#contacto');
+  await contacto.waitFor();
+  assert.match(await contacto.innerText(), /dúvidas que tenha ou bugs que queira relatar, contacte \+351933928689 ou pedrosousaalvessimassantos@gmail\.com/);
+  assert.equal(await contacto.locator('a[href="tel:+351933928689"]').count(), 1);
+  assert.equal(await contacto.locator('a[href="mailto:pedrosousaalvessimassantos@gmail.com"]').count(), 1);
+  assert.ok((await page.locator('h1').boundingBox()).y < (await contacto.boundingBox()).y && (await contacto.boundingBox()).y < (await page.locator('.faq').boundingBox()).y, 'o aviso está no topo, antes das perguntas');
   await page.click('#showChecklist');
   await page.waitForFunction(() => /volta a aparecer/.test(document.body.innerText));
   assert.equal((await (await fetch(base + '/api/settings')).json()).checklistHidden, false);

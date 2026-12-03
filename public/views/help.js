@@ -70,6 +70,7 @@ const FAQ = [
 export default async function help() {
   view.innerHTML = `
     <div class="page-head"><div><h1>Ajuda e tutorial</h1><p>Respostas rápidas às perguntas mais comuns e o tutorial da aplicação.</p></div></div>
+    <div class="notice" id="contacto">Caso haja algum tipo de dúvidas que tenha ou bugs que queira relatar, contacte <a href="tel:+351933928689">+351933928689</a> ou <a href="mailto:pedrosousaalvessimassantos@gmail.com">pedrosousaalvessimassantos@gmail.com</a>.</div>
     <section class="card" style="margin-bottom:22px"><h2>Tutorial</h2>
       <p>Um passeio de cerca de 3 minutos pelas funções principais, passo a passo. Pode repeti-lo as vezes que quiser.</p>
       <button class="btn primary lg" id="replayTutorial">Ver o tutorial</button>

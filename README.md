@@ -1,16 +1,62 @@
 # JurisIndex
 
-Biblioteca jurídica digital pessoal: carregue, classifique, pesquise (incluindo o texto integral dos ficheiros), consulte e reutilize documentos jurídicos.
+**A sua biblioteca jurídica no computador.** Guarde acórdãos, pareceres, artigos, contratos e e-mails num só sítio e encontre qualquer coisa em segundos, mesmo uma frase que esteja dentro de um PDF com 200 páginas.
 
-## Instalar (Windows)
+Funciona **só no seu computador**: os documentos não saem de lá nem vão para nenhum serviço na internet. Não precisa de conta nem de palavra-passe.
 
-Execute `JurisIndex-Setup-<versão>.exe`. Instala só para o utilizador atual (sem palavra-passe de administrador), cria os atalhos «JurisIndex» e «Fechar o JurisIndex» no menu Iniciar (e, se quiser, no ambiente de trabalho) e abre a aplicação no browser. Não precisa de instalar mais nada.
+## Para que serve
 
-- **Fechar:** o botão «Fechar o JurisIndex» (na barra lateral) ou o atalho do menu Iniciar. A aplicação também se fecha sozinha cerca de 3 minutos depois de a janela ser fechada, se não houver trabalho em curso.
-- **Desinstalar:** «Aplicações e funcionalidades» do Windows, ou o atalho «Desinstalar o JurisIndex». **Só funciona com a aplicação fechada.** Apaga tudo: ficheiros da aplicação, **a biblioteca (documentos, fichas, notas, excertos)** e a cache de OCR, depois de uma confirmação explícita. Cópias de segurança guardadas noutras pastas não são apagadas — faça uma cópia antes (Manutenção).
-- Dados em `%LOCALAPPDATA%\JurisIndex`; aplicação em `%LOCALAPPDATA%\Programs\JurisIndex`.
+- **Guardar** os seus documentos (PDF, Word, e-mails, páginas da internet, fotografias de páginas) e arrumá-los por assunto, processo ou cliente.
+- **Encontrar** um documento escrevendo uma palavra ou uma frase. A aplicação procura nos títulos, nas suas notas e **dentro do texto** de cada ficheiro, e mostra a página onde o texto aparece.
+- **Sublinhar e anotar** as passagens importantes (os «excertos») e voltar a elas quando precisar, com a página e a citação certas.
+- **Não perder prazos:** calcula prazos (dias úteis, feriados, férias judiciais) e avisa-o no ecrã inicial.
+- **Preparar uma audiência** ou um processo: reúne numa só página os prazos, os documentos mais recentes e as passagens que marcou, e exporta tudo para PDF ou Word.
 
-Para construir o instalador (precisa de [Inno Setup 6](https://jrsoftware.org/isinfo.php)): `npm run build:installer` → `dist\JurisIndex-Setup-<versão>.exe`. `installer\test-installer.ps1` testa instalação, bloqueio do desinstalador com a app aberta, fecho automático e remoção total.
+## Como instalar (Windows)
+
+1. Abra o ficheiro **`JurisIndex-Setup-<versão>.exe`** (duplo clique).
+2. Se o Windows mostrar a mensagem **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece com programas novos que ainda não são conhecidos da Microsoft; não significa que haja um problema.
+3. Siga os passos do instalador (pode deixar tudo como está). Não pede palavra-passe de administrador.
+4. No fim, a aplicação abre sozinha no seu navegador (Edge, Chrome ou outro). Nas vezes seguintes, abra o **«JurisIndex»** no menu Iniciar.
+
+Para **fechar**, use o botão «Fechar o JurisIndex» (na barra do lado esquerdo) ou o atalho do mesmo nome no menu Iniciar. Se se esquecer, a aplicação fecha-se sozinha uns 3 minutos depois de fechar a janela.
+
+## Primeiros passos
+
+Na primeira vez abre um **tutorial de cerca de 3 minutos** que mostra, passo a passo, onde está cada coisa. Pode saltá-lo quando quiser e voltar a vê-lo em «Ver o tutorial» (no fim do menu) ou na página **«Ajuda e tutorial»**, que também responde às perguntas mais comuns.
+
+O caminho mais simples:
+
+1. Em **«Adicionar documento»**, arraste os seus ficheiros para a janela (ou use «Importar uma pasta inteira» se tiver muitos).
+2. A aplicação lê cada documento e **sugere** o título, o autor e a data. Confirme ou corrija e carregue em «Guardar documento».
+3. Escreva uma palavra na caixa de pesquisa do topo para encontrar o que procura.
+
+Se um PDF não aparecer nas pesquisas, é provável que seja uma digitalização (uma fotografia das páginas). Na ficha do documento, carregue em **«Tornar pesquisável (OCR)»** e a aplicação lê o texto em segundo plano.
+
+## Os seus documentos estão seguros?
+
+- Tudo fica numa pasta do seu computador (`%LOCALAPPDATA%\JurisIndex`). Nada é enviado para a internet.
+- Um documento apagado vai para a **lixeira** e pode ser recuperado durante 30 dias.
+- Faça **cópias de segurança** em «Manutenção» e guarde-as **fora do computador** (disco externo ou outra pasta na nuvem). Pode ativar a cópia automática para uma pasta à sua escolha.
+- Ao atualizar para uma versão nova, a aplicação faz sozinha uma cópia da biblioteca antes de a migrar.
+
+## Assistente e pesquisa por significado (opcionais)
+
+Se tiver o programa gratuito [Ollama](https://ollama.com) instalado, a aplicação pode **resumir** um documento, **explicá-lo em linguagem simples**, responder a perguntas sobre um processo e pesquisar **pelo sentido** (encontra «cessação do contrato» mesmo que o texto diga «resolução do arrendamento»). Tudo corre no seu computador e vem **desligado**; ative-o em «Manutenção». O assistente pode enganar-se: confirme sempre no texto do documento.
+
+## Desinstalar
+
+Use **«Aplicações e funcionalidades»** do Windows (ou o atalho «Desinstalar o JurisIndex»), **com a aplicação fechada**. Atenção: apaga também a biblioteca (documentos, fichas, notas e excertos), depois de lhe pedir confirmação. Faça antes uma cópia de segurança em «Manutenção». As cópias guardadas noutras pastas não são apagadas.
+
+## Dúvidas ou problemas
+
+Veja primeiro a página **«Ajuda e tutorial»** dentro da aplicação. No topo dessa página estão os contactos para dúvidas e para relatar erros.
+
+---
+
+# Para quem desenvolve
+
+O resto deste ficheiro é técnico: como executar a partir do código, a lista completa de funcionalidades, a arquitetura e os testes.
 
 ## Executar a partir do código
 
@@ -21,11 +67,9 @@ npm start          # http://127.0.0.1:3000
 
 Variáveis opcionais: `PORT`, `HOST` (por omissão `127.0.0.1`, apenas local), `JURIS_DATA` (pasta de dados, por omissão `./data`), `JURIS_MAX_MB` (limite por ficheiro, 100).
 
-## Primeiros passos
+Para construir o instalador (precisa de [Inno Setup 6](https://jrsoftware.org/isinfo.php)): `npm run build:installer` → `dist\JurisIndex-Setup-<versão>.exe`. `installer\test-installer.ps1` testa instalação, bloqueio do desinstalador com a app aberta, fecho automático e remoção total.
 
-Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que percorre a aplicação passo a passo e realça cada zona. Pode saltá-lo a qualquer momento com o botão «Já sei como a app funciona». Para o repetir quando quiser, use «Ver o tutorial» (fim do menu) ou a página «Ajuda e tutorial», que também tem respostas às perguntas mais comuns e os atalhos de teclado.
-
-## O que faz
+## Lista completa de funcionalidades
 
 - **Texto fiel em PDF com colunas:** a extração lê pela posição das palavras: páginas em duas ou três colunas (acórdãos, artigos) são lidas coluna a coluna, as tabelas simples ficam com as células separadas por «|» e as palavras cortadas no fim da linha voltam a juntar-se. Para aplicar a PDF já importados, use «Reanalisar PDF» em Manutenção.
 - **Documentos:** PDF, Word (DOCX/DOC), TXT, RTF, ODT, HTML, e-mails (EML e MSG, com os anexos; a importação de pastas mantém a **data do e-mail**, marca a natureza «E-mail» e os anexos herdam a data e ficam com a etiqueta «anexo») e imagens (JPG/PNG/WEBP/BMP); **digitalização direta** com o scanner (Windows). Carregar com revisão dos metadados sugeridos, em lote, ou importar pastas inteiras; **guardar páginas web** (cópia só com texto); pasta vigiada que importa sozinha.
@@ -70,7 +114,7 @@ Na primeira utilização abre sozinho um **tutorial** de cerca de 3 minutos, que
 - **Acessibilidade:** tamanho do texto até 220 %, tipos de letra (Atkinson Hyperlegible, **OpenDyslexic**, Lexend, serifa), temas (automático conforme o Windows, claro, escuro, creme, **alto contraste**), espaçamento de linhas/letras/palavras, largura do texto, botões maiores, ligações sublinhadas, realce de foco, menos animações e **leitura em voz alta**. As preferências aplicam-se também à pré-visualização dos documentos.
 - **Segurança dos dados:** lixeira (30 dias), duplicados, **cópia automática incremental** para uma pasta (só copia o novo, guarda 7 versões, verifica), cópia completa em `.zip`, restauro, diagnóstico com registo de erros.
 
-## Dados e cópias de segurança
+## Dados e cópias de segurança (detalhe)
 
 Tudo fica numa pasta de dados: `jurisindex.db` (SQLite) e `files/` (originais). Use **Manutenção** para criar cópias e guarde-as fora do computador. O restauro nunca apaga a biblioteca atual: move-a para `_antes-do-restauro-…`. A criação/restauro de cópias, a pasta vigiada e a manutenção só são aceites a partir do próprio computador.
 
