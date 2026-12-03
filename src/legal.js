@@ -108,7 +108,9 @@ CODES.set('crp', CODES.get('constituicao da republica portuguesa'));
 for (const [ab, phrase] of Object.entries(ABBR)) if (CODES.has(phrase)) CODES.set(ab, CODES.get(phrase));
 const CODE_ALT = [...CODES.keys()].sort((a, b) => b.length - a.length).join('|').replace(/ /g, String.raw`\s+`);
 const ARTICLE_RE = new RegExp(
-  String.raw`\b(?:artigos?|arts?\.?)\s*((?:\d{1,4}(?:-[a-z])?(?:\.?o)?(?:\s*(?:,|e|a|ao)\s*(?=\d))?)+)[^;]{0,70}?\b(?:do|da|dos|das|no|na|nos|nas|ao)\s+(${CODE_ALT})\b`,
+  // cada número seguinte exige o seu separador («,», «e», «a», «ao»): sem isso, uma sequência longa de dígitos
+  // podia dividir-se de muitas maneiras e a pesquisa nunca terminava (retrocesso exponencial)
+  String.raw`\b(?:artigos?|arts?\.?)\s*(\d{1,4}(?:-[a-z])?(?:\.?o)?(?:\s*(?:,|e|ao|a)\s*\d{1,4}(?:-[a-z])?(?:\.?o)?)*)[^;]{0,70}?\b(?:do|da|dos|das|no|na|nos|nas|ao)\s+(${CODE_ALT})\b`,
   'g',
 );
 

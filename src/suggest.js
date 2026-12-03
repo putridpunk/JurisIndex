@@ -47,20 +47,42 @@ const shoutedNames = (l) => { const w = l.trim().split(/\s+/); return w.length >
 /** Uma linha que parece frase ou resto de página (começa em minúscula, tem «•», número final, duas frases…) não serve de título. */
 const notTitle = (l) => /^[a-zà-ÿ0-9]/.test(l) || /^[^\p{L}\p{N}]/u.test(l) || /[­-]$/.test(l) || /[•·]|\s\d{1,4}$/.test(l) || (l.length > 100 && /[.!?]\s+[A-ZÀ-Ý]/.test(l)) || l.split(/\s+/).length > 20 || (l.split(/\s+/).filter((x) => x.length === 1).length / l.split(/\s+/).length) > 0.3 || shoutedNames(l);
 
+/** Número de processo («1356/19.7JAPRT», «293/26.3 PJPRT») nas primeiras linhas, escrito de forma uniforme. */
+const findProcess = (head) => { const m = /\b(\d{1,5}\/\d{2}\.\d)\s?((?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{2,8}(?:\.[A-Za-z0-9]{1,4})?)\b/.exec(head); return m ? (m[1] + m[2]).toUpperCase() : ''; };
+
+/**
+ * Peças do processo penal (acusação, requerimento de abertura de instrução, arquivamento…), reconhecidas pelo que o texto diz
+ * e não pelo nome do ficheiro. Devolve {tipo, nature} ou null. O cabeçalho do Ministério Público só conta no topo da página.
+ */
+function pieceKind(head) {
+  const t = norm(head);
+  const top = t.slice(0, 3500);
+  if (/\b(requerer|requer|requerem)\b[\s\S]{0,400}?\babertura\s+(da\s+|de\s+)?instrucao/.test(t.slice(0, 1800)) || /requerimento de abertura de instrucao/.test(t.slice(0, 600))) return { tipo: 'Requerimento de abertura de instrução', nature: 'Peça processual' };
+  if (/ministerio publico|\bdiap\b|procuradoria da republica|servicos do ministerio publico/.test(t.slice(0, 450))) {
+    if (/deduz\w*\s+(a\s+)?acusacao|\bacusa\s+(em processo|para julgamento)|\bacusa-se\b|\bacuso\b|despacho de acusacao/.test(top)) return { tipo: 'Acusação do Ministério Público', nature: 'Peça processual' };
+    if (/\barquiva-se\b|determin\w*\s+o\s+arquivamento|\barquivamento\b|arquivar\s+os\s+autos/.test(top)) return { tipo: 'Despacho de arquivamento', nature: 'Despacho' };
+    return { tipo: 'Despacho do Ministério Público', nature: 'Despacho' };
+  }
+  return null;
+}
+
 function detectNature(head, title) {
   const t = norm(head + ' ' + title);
-  if (/\bacordao\b|supremo tribunal|tribunal da relacao|tribunal constitucional|\brelator\b|\bsumario:[\s\S]{0,400}\b(processo|tribunal|recurso)\b/.test(t)) return 'Jurisprudência';
-  if (/decreto[- ]lei|decreto legislativo|\blei n\.?\s*[o°º]?|\bportaria\b|diario da republica|\bregulamento\b|\bdiretiva\b|\bdirective\b/.test(t)) return 'Legislação';
+  const tTop = norm(title + ' ' + head).slice(0, 600); // o que identifica o documento está no início; uma citação mais abaixo não o faz acórdão nem lei
+  const piece = pieceKind(head);
+  if (piece) return piece.nature;
+  if (/\bacordao\b/.test(t) || /supremo tribunal|tribunal da relacao|tribunal constitucional/.test(tTop) || /\brelator\b/.test(t.slice(0, 1500)) || /\bsumario:[\s\S]{0,400}\b(processo|tribunal|recurso)\b/.test(t)) return 'Jurisprudência';
+  if (/decreto[- ]lei|decreto legislativo|\blei n\.?\s*[o°º]?|\bportaria\b|\bregulamento\b|\bdiretiva\b|\bdirective\b/.test(tTop) || /diario da republica/.test(t)) return 'Legislação';
   const top = t.slice(0, 1500);
-  if (/peticao inicial|contestacao|alegacoes|recurso de apelacao|excelentissimo senhor (doutor )?juiz|exmo\.? sr\.? (dr\.? )?juiz|requerimento de|\breclamacao\b/.test(top)) return 'Peça processual';
+  if (/peticao inicial|contestacao|alegacoes|recurso de apelacao|excelentissimo senhor (doutor )?juiz|exm[oa]s?\.? (sr\.?|sra\.?|senhor|senhora) (dr\.?a? |doutora? )?(juiz|procurador)|meritissimo|requerimento de|\breclamacao\b|nao se conformando|vem interpor recurso/.test(top)) return 'Peça processual';
   if (/\bsentenca\b/.test(t.slice(0, 700)) && /\bjuiz|tribunal\b/.test(t)) return 'Sentença';
-  if (/contrato de|contrato-promessa|minuta de|primeiro outorgante|clausula primeira|entre os outorgantes/.test(top)) return 'Contrato / minuta';
+  if (/contrato de|contrato-promessa|minuta de/.test(top.slice(0, 400)) || /primeiro outorgante|clausula primeira|entre os outorgantes/.test(top)) return 'Contrato / minuta';
   if (/^\s*despacho\b/.test(t) || /\bdespacho n\.?\s*[o°º]?\s*\d/.test(t.slice(0, 400))) return 'Despacho';
   if (/\bparecer\b/.test(t.slice(0, 600))) return 'Parecer';
   if (/anotacao ao|anotacao a |comentario ao artigo/.test(top)) return 'Anotação';
   if (/\brelatorio\b/.test(t.slice(0, 400)) && !/\brelator\b/.test(t.slice(0, 800))) return 'Relatório';
   if (/dissertacao/.test(t)) return 'Dissertação';
-  if (/\btese\b|doutoramento|doutorado/.test(t.slice(0, 1500))) return 'Tese';
+  if (/\btese\b|doutoramento|doutorado/.test(t.slice(0, 1500)) && /\b(universidade|faculdade|doutoramento em|grau de doutor)\b/.test(t.slice(0, 1500))) return 'Tese';
   if (/\bisbn\b/.test(top)) return /^\s*capitulo\b/.test(t) ? 'Capítulo de livro' : 'Livro';
   if (/^\s*capitulo\s+(\d+|[ivxlc]+)\b/.test(t)) return 'Capítulo de livro';
   if (/\bresumo\b|\babstract\b|palavras[- ]chave|\bkeywords?\b/.test(t)) return 'Artigo científico';
@@ -184,6 +206,9 @@ export function suggestMetadata(text, info = {}, fileName = '') {
   }
 
   const nature = detectNature(headText, title);
+  // uma peça do processo penal sem título próprio (só um cabeçalho ou um nome) fica «Tipo da peça — Proc. n.º»
+  const piece = pieceKind(headText), proc = findProcess(headText) || findProcess(text.slice(0, 6000));
+  if (piece && proc && (!(info.title || '').trim() || badTitle(info.title.trim()))) title = piece.tipo + ' — Proc. ' + proc;
 
   let source = '';
   const court = /(tribunal [A-Za-zÀ-ÿ ]{3,60}?|supremo tribunal [A-Za-zÀ-ÿ ]{3,40}?)(?:\s*[,\n.]|$)/i.exec(headText);

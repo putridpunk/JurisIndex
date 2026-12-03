@@ -10,6 +10,8 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 const require = createRequire(import.meta.url);
 export const OCR_LANGS = { por: 'Português', eng: 'Inglês', fra: 'Francês', spa: 'Espanhol' };
 const DATA_ROOT = path.dirname(path.dirname(require.resolve('@tesseract.js-data/por/package.json')));
+/** Descodificadores do leitor de PDF (JBIG2, JPEG 2000): sem esta pasta, as digitalizações em JBIG2, muito comuns nos tribunais, saem em branco. */
+export const PDFJS_WASM = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'wasm').replace(/\\/g, '/') + '/'; // o leitor exige «/» no fim
 const MIN_TEXT = 25; // páginas com menos caracteres do que isto são (re)lidas por OCR
 const TARGET_WIDTH = 1800; // ~200 dpi numa página A4
 const MAX_IMAGE_WIDTH = 3600;
@@ -134,7 +136,7 @@ export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgre
       onProgress({ done: 1, total: 1 });
       return [text];
     }
-    const task = getDocument({ data: new Uint8Array(await fsp.readFile(filePath)), useSystemFonts: false, disableFontFace: true, isEvalSupported: false, verbosity: 0 });
+    const task = getDocument({ data: new Uint8Array(await fsp.readFile(filePath)), useSystemFonts: false, disableFontFace: true, isEvalSupported: false, wasmUrl: PDFJS_WASM, verbosity: 0 });
     const pdf = await task.promise;
     try {
       const pages = Array.from({ length: pdf.numPages }, (_, i) => existing[i] || '');

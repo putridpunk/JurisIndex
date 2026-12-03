@@ -20,6 +20,7 @@ Check ($p.ExitCode -eq 0) "instalador terminou com código 0 (obtido $($p.ExitCo
 Check (Test-Path "$dir\JurisIndex.exe") 'JurisIndex.exe instalado'
 Check (Test-Path "$dir\app\src\server.js") 'ficheiros da aplicação instalados'
 Check (Test-Path "$dir\app\node_modules\pdfjs-dist") 'dependências instaladas'
+Check (Test-Path "$dir\app\node_modules\pdfjs-dist\wasm\jbig2.wasm") 'descodificador de digitalizações JBIG2 instalado'
 Check (Test-Path "$dir\unins000.exe") 'desinstalador criado'
 Check (Test-Path $regKey) 'entrada em "Aplicações e funcionalidades" criada'
 

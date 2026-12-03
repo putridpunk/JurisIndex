@@ -6,6 +6,8 @@ import { editDistance, ptVariants, chunkPlain, topTerms } from '../src/util.js';
 import { lookupDoi, findDoi } from '../src/lookup.js';
 import { snapshotHtml, fetchPage } from '../src/capture.js';
 import { suggestMetadata } from '../src/suggest.js';
+import fs from 'node:fs';
+import { PDFJS_WASM } from '../src/ocr.js';
 
 test('HTML: remove scripts/menus, decodifica entidades e lê título/autor/data', () => {
   const r = htmlToText('<html><head><title>T &amp; U</title><meta name="author" content="Ana"><meta property="article:published_time" content="2021-03-04T10:00:00Z"><style>p{}</style></head><body><nav>menu</nav><script>x()</script><h1>Título</h1><p>Olá&nbsp;mundo &#233; &quot;bom&quot;</p></body></html>');
@@ -42,6 +44,31 @@ test('artigos: intervalos, siglas e outros códigos; sem código não conta', ()
   assert.ok(a.some((x) => /RGPD/.test(x.codeLabel) && x.art === '5'));
   assert.ok(a.some((x) => /Constituição/.test(x.codeLabel) && x.art === '20'));
   assert.ok(!a.some((x) => x.art === '7'));
+});
+
+test('artigos: listas com vírgulas e «e», e uma sequência longa de números não bloqueia a leitura', () => {
+  const l = findArticles('Arts. 483.º, 484.º e 487-A do CC e artigo 12.º ao 14.º do Código Penal.');
+  assert.deepEqual(l.filter((x) => x.codeLabel === 'Código Civil').map((x) => x.art).sort(), ['483', '484', '487-a']);
+  assert.deepEqual(l.filter((x) => x.codeLabel === 'Código Penal').map((x) => x.art).sort(), ['12', '14']);
+  // antes da correção, esta linha (típica de tabelas e numerações em PDF) nunca terminava
+  const t0 = Date.now();
+  findArticles('artigo ' + '1 2 3 4 5 6 7 8 9 0 '.repeat(3) + '1234567890'.repeat(40) + ' 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24 sem código');
+  assert.ok(Date.now() - t0 < 1500, 'a leitura de artigos demorou ' + (Date.now() - t0) + ' ms');
+});
+
+test('sugestão: peças do processo penal pelo que o texto diz, com título «Tipo — Proc. n.º»', () => {
+  const rai = suggestMetadata('Exmo. Senhor Juiz de Instrução Criminal\nTribunal Judicial da Comarca do Porto\nProc. n.º 123/24.5PAPRT\nMaria Exemplo, arguida nos autos, vem, nos termos do artigo 287.º do CPP, requerer a ABERTURA DE INSTRUÇÃO, com os fundamentos seguintes. Segundo o Decreto-Lei n.º 15/93 e o Supremo Tribunal de Justiça…', {}, 'rai.pdf');
+  assert.equal(rai.nature, 'Peça processual');
+  assert.equal(rai.title, 'Requerimento de abertura de instrução — Proc. 123/24.5PAPRT');
+  const acus = suggestMetadata('MINISTÉRIO PÚBLICO - Procuradoria da República da Comarca do Porto\nDIAP - 2.ª Secção\nProcesso: 77/25.1JAPRT\nInquérito\nTerminado o inquérito, o Ministério Público deduz acusação, em processo comum e perante tribunal singular, contra o arguido Fulano de Tal.', {}, 'x.pdf');
+  assert.equal(acus.nature, 'Peça processual');
+  assert.equal(acus.title, 'Acusação do Ministério Público — Proc. 77/25.1JAPRT');
+  const arq = suggestMetadata('MINISTÉRIO PÚBLICO - Procuradoria da República da Comarca do Porto\nProcesso: 5/25.1T9PRT\nNão se reunindo indícios suficientes, determino o arquivamento dos autos.', {}, 'y.pdf');
+  assert.equal(arq.nature, 'Despacho');
+  assert.equal(arq.title, 'Despacho de arquivamento — Proc. 5/25.1T9PRT');
+  // uma lei, um acórdão ou um contrato só o são se o texto o disser no início, não por uma citação mais abaixo
+  assert.equal(suggestMetadata('MINISTÉRIO PÚBLICO\nProcesso: 1/25.1T9PRT\nVista a Lei n.º 28/82 e o Decreto-Lei n.º 15/93, o relator do Tribunal Constitucional, o contrato de arrendamento…', {}, 'z.pdf').nature, 'Despacho');
+  assert.equal(suggestMetadata('Lei n.º 58/2019\nLei da proteção de dados', {}, 'l.pdf').nature, 'Legislação');
 });
 
 test('diplomas: anos de 2 dígitos, regulamentos da UE (ano/número)', () => {
@@ -110,4 +137,9 @@ test('sugestão de metadados: documentos reais de doutrina (autor, título e dat
   const d = suggestMetadata('Estudo sobre a pena\nTexto do Projecto de EDUARDO CORREIA de 1963 e a revisão em 1966, levada a cabo pelo Governo.', {}, 'estudo.docx');
   assert.equal(d.date, '');
   assert.equal(suggestMetadata('Estudo\nRevista de Direito Civil, 2023\nTexto.', {}, 'x.docx').date, '2023');
+});
+
+test('OCR: os descodificadores do leitor de PDF existem (sem eles, as digitalizações em JBIG2 saem em branco)', () => {
+  assert.ok(PDFJS_WASM.endsWith('/') && !PDFJS_WASM.includes('\\'), 'o caminho acaba em «/», como o leitor exige: ' + PDFJS_WASM);
+  assert.ok(fs.existsSync(PDFJS_WASM + 'jbig2.wasm') && fs.existsSync(PDFJS_WASM + 'openjpeg.wasm'));
 });
