@@ -916,3 +916,37 @@ test('interface: a página do processo lista as peças por ordem de data e cria 
   assert.equal(cols.find((c) => c.name === 'Processo 321/24.5T8UIX')?.n, 2);
   await page.close();
 });
+
+test('interface: o painel de carregamento mostra a balança, a barra e dicas que deslizam', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/upload`);
+  await page.waitForSelector('#drop');
+  await page.evaluate(async () => {
+    const { loadPanel } = await import('/loadpanel.js');
+    window.__lp = loadPanel({ title: 'A ler 3 ficheiros…', total: 3, cancel: () => { window.__cancelado = true; } });
+    document.querySelector('#queue').append(window.__lp.el);
+  });
+  assert.equal(await page.locator('.loadpanel svg.lp-scale').count(), 1, 'a balança aparece no topo');
+  assert.equal(await page.getAttribute('.loadpanel .lp-bar', 'aria-valuenow'), '0');
+  await page.evaluate(() => window.__lp.set({ fraction: 0.5, done: 1, count: 3, status: 'A ler: acordao.pdf' }));
+  assert.equal(await page.getAttribute('.loadpanel .lp-bar', 'aria-valuenow'), '50');
+  assert.match(await page.textContent('.loadpanel .lp-status'), /acordao\.pdf/);
+  assert.match(await page.textContent('.loadpanel .lp-n'), /1 de 3/);
+  // dicas: avançar desliza de lado (a nova entra pela direita, a antiga sai pela esquerda)
+  const antes = await page.textContent('.loadpanel .lp-tip:not(.out)');
+  await page.click('.loadpanel .lp-next');
+  assert.equal(await page.locator('.loadpanel .lp-tip.in-r').count(), 1);
+  assert.equal(await page.locator('.loadpanel .lp-tip.out-l').count(), 1);
+  assert.notEqual(await page.textContent('.loadpanel .lp-tip.in-r'), antes);
+  assert.match(await page.textContent('.loadpanel .lp-tipn'), /Dica \d+ de \d+/);
+  await page.click('.loadpanel .lp-pause');
+  assert.equal(await page.getAttribute('.loadpanel .lp-pause', 'aria-pressed'), 'true');
+  await page.click('.loadpanel .lp-parar');
+  assert.equal(await page.evaluate(() => window.__cancelado), true);
+  // o carregamento real: três ficheiros chegam à lista, e o painel desaparece no fim
+  await page.evaluate(() => window.__lp.remove());
+  await page.setInputFiles('#pick', [1, 2, 3].map((n) => ({ name: `painel-${n}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`Texto inventado número ${n} sobre servidão predial e o seu registo.`) })));
+  await page.waitForFunction(() => document.querySelectorAll('#queue .up-card').length === 3, null, { timeout: 30000 });
+  await page.waitForFunction(() => !document.querySelector('.loadpanel'), null, { timeout: 10000 });
+  await page.close();
+});

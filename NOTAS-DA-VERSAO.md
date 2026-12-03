@@ -1,10 +1,10 @@
-# JurisIndex 1.1.0 (versão inicial)
+# JurisIndex 1.1.0
 
-> Texto para a publicação («release») no GitHub. Marque a publicação como **pré-lançamento** e anexe o ficheiro `JurisIndex-Setup-1.1.0.exe`.
+> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.0.exe`.
 
 **A sua biblioteca jurídica no computador.** Guarde acórdãos, pareceres, artigos, contratos e e-mails num só sítio e encontre qualquer coisa em segundos, mesmo uma frase dentro de um PDF com 200 páginas. Funciona só no seu computador: os documentos não saem de lá.
 
-Esta é uma **versão inicial**, para ser experimentada por um grupo pequeno de pessoas. Agradeço que me diga o que correu mal (veja «Dúvidas e erros» mais abaixo).
+Esta é a primeira versão pública. Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
 
 ## Como instalar
 

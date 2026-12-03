@@ -679,3 +679,44 @@ body.aud-full .audsec h2 { font-size: 1.6rem; }
 html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-motion='reduce'] *::after { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 html[data-motion='reduce'] .sk { animation: none; }
 @media print { #progress, dialog.palette { display: none; } }
+
+/* ----- painel de carregamento (balança, barra e dicas) ----- */
+.loadpanel { margin-top: 18px; text-align: center; padding: 22px 24px 18px; overflow: hidden; }
+.lp-scale { width: 120px; height: 92px; color: var(--navy); display: block; margin: 0 auto 4px; overflow: visible; }
+html[data-theme='dark'] .lp-scale, html[data-theme='contrast'] .lp-scale { color: var(--ink); }
+.lp-beam { transform-origin: 60px 20px; animation: lp-tilt 2.6s ease-in-out infinite alternate; }
+.lp-pan-l { transform-origin: 14px 22px; animation: lp-keep-l 2.6s ease-in-out infinite alternate; }
+.lp-pan-r { transform-origin: 106px 22px; animation: lp-keep-r 2.6s ease-in-out infinite alternate; }
+@keyframes lp-tilt { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes lp-keep-l { from { transform: rotate(7deg); } to { transform: rotate(-7deg); } }
+@keyframes lp-keep-r { from { transform: rotate(7deg); } to { transform: rotate(-7deg); } }
+.lp-done .lp-beam, .lp-done .lp-pan { animation: none; }
+.lp-title { margin: 0 0 4px; font-size: 1.15rem; }
+.lp-status { margin: 0 0 12px; color: var(--ink-2); min-height: 1.5em; overflow-wrap: anywhere; }
+.lp-bar { position: relative; height: 16px; border-radius: 999px; background: var(--line-2); border: 1px solid var(--line); overflow: hidden; }
+.lp-fill { height: 100%; width: 0; border-radius: 999px; background: var(--navy-2); transition: width .35s ease; }
+html[data-theme='dark'] .lp-fill { background: var(--link); }
+html[data-theme='contrast'] .lp-fill { background: var(--gold); }
+.lp-fill.working { background-image: linear-gradient(115deg, rgba(255,255,255,.28) 25%, transparent 25% 50%, rgba(255,255,255,.28) 50% 75%, transparent 75%); background-size: 28px 28px; animation: lp-stripes 1s linear infinite; }
+@keyframes lp-stripes { to { background-position: 28px 0; } }
+.lp-bar.indeterminate .lp-fill { width: 38% !important; animation: lp-slide 1.4s ease-in-out infinite alternate; }
+@keyframes lp-slide { from { margin-left: 0; } to { margin-left: 62%; } }
+.lp-count { display: flex; justify-content: space-between; margin: 6px 2px 0; font-size: .9rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lp-tips { margin-top: 16px; border-top: 1px solid var(--line-2); padding-top: 12px; }
+.lp-viewport { position: relative; height: 3.6em; overflow: hidden; }
+.lp-tip { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; padding: 0 8px; color: var(--ink); line-height: 1.45; }
+.lp-tip::before { content: 'Dica · '; color: var(--gold-fg); font-weight: 600; white-space: pre; }
+.lp-tip.in-r { animation: lp-in-r .6s ease both; }
+.lp-tip.in-l { animation: lp-in-l .6s ease both; }
+.lp-tip.out-l { animation: lp-out-l .6s ease both; }
+.lp-tip.out-r { animation: lp-out-r .6s ease both; }
+@keyframes lp-in-r { from { transform: translateX(100%); opacity: 0; } }
+@keyframes lp-in-l { from { transform: translateX(-100%); opacity: 0; } }
+@keyframes lp-out-l { to { transform: translateX(-100%); opacity: 0; } }
+@keyframes lp-out-r { to { transform: translateX(100%); opacity: 0; } }
+.lp-tipbar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; }
+.lp-tipn { color: var(--ink-3); font-size: .85rem; margin-right: 6px; }
+.lp-done .lp-tips, .lp-done .lp-parar { display: none; }
+html[data-motion='reduce'] .lp-beam, html[data-motion='reduce'] .lp-pan, html[data-motion='reduce'] .lp-fill.working, html[data-motion='reduce'] .lp-bar.indeterminate .lp-fill { animation: none !important; }
+html[data-motion='reduce'] .lp-tip { animation: none !important; }
+html[data-motion='reduce'] .lp-tip.out { display: none; }

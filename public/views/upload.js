@@ -1,5 +1,6 @@
 import { view, $, $$, esc, qs, plural, api, jsonOpts, confirmDlg, toast, getFacets, invalidate, extBadge, fmtSize, fmtDate, getSettings } from '../core.js';
 import { nearChip } from '../nearchip.js';
+import { loadPanel, uploadForm } from '../loadpanel.js';
 import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest } from '../components.js';
 
 const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
@@ -49,11 +50,15 @@ export default async function uploadView() {
     e.preventDefault();
     const btn = $('#urlForm .btn');
     btn.disabled = true; btn.textContent = 'A obter a página…';
+    const lp = loadPanel({ title: 'A obter a página…', total: 0 });
+    lp.set({ status: 'A descarregar e a extrair o texto. Pode demorar alguns segundos.' });
+    $('#queue').append(lp.el);
     try {
       const u = await api('/uploads/url', jsonOpts('POST', { url: $('#urlIn').value.trim() }));
       const f = await getFacets();
       if (u.error) toast(u.error, true); else { addCard(u, f); updateSaveBar(); $('#urlIn').value = ''; }
     } catch (err) { toast(err.message, true); }
+    lp.remove();
     btn.disabled = false; btn.textContent = 'Guardar página';
   };
   $('#pickDir').onchange = (e) => {
@@ -179,10 +184,12 @@ export default async function uploadView() {
     let cancelled = false, done = 0;
     const panel = $('#folderPanel');
     const results = [];
-    panel.innerHTML = `<div style="margin-top:16px"><p id="impMsg" aria-live="polite"></p><progress id="impBar" max="${all.length}" value="0" style="width:100%;height:18px"></progress>
-      <p class="hint">Não feche esta página até terminar.</p><button class="btn" id="impStop">Parar importação</button></div>`;
-    $('#impStop').onclick = () => { cancelled = true; $('#impStop').disabled = true; };
-    const tick = () => { $('#impMsg').textContent = `A importar… ${done} de ${all.length}`; $('#impBar').value = done; };
+    const lp = loadPanel({ title: 'A importar a pasta…', total: all.length, cancel: () => { cancelled = true; } });
+    panel.innerHTML = '';
+    panel.append(lp.el);
+    panel.insertAdjacentHTML('beforeend', '<p class="hint">Não feche esta página até terminar. Pode demorar vários minutos se a pasta for grande.</p>');
+    let current = '';
+    const tick = () => lp.set({ fraction: all.length ? done / all.length : 1, done, count: all.length, status: current || 'A verificar o que já está na biblioteca…' });
     tick();
 
     // pré-verificação barata (nome + tamanho): não envia o que já está na biblioteca
@@ -203,6 +210,8 @@ export default async function uploadView() {
     for (let i = 0; i < items.length && !cancelled;) {
       const batch = []; let bytes = 0;
       while (i < items.length && batch.length < 10 && (!batch.length || bytes + items[i].file.size < 80e6)) { bytes += items[i].file.size; batch.push(items[i++]); }
+      current = `A ler ${batch.length === 1 ? batch[0].file.name : `${batch.length} ficheiros, a começar por ${batch[0].file.name}`}…`;
+      tick();
       try {
         results.push(...(await send(batch)));
       } catch {
@@ -215,6 +224,7 @@ export default async function uploadView() {
       tick();
     }
     importing = false;
+    lp.stop();
     invalidate();
     const by = (s) => results.filter((r) => r.status === s);
     const imp = by('imported'), dup = by('duplicate'), err = by('error'), prev = by('known');
@@ -237,22 +247,46 @@ export default async function uploadView() {
   const cards = new Map();
   let settings = { onlineLookup: false };
   getSettings().then((x) => (settings = x)).catch(() => {});
+  /** Os ficheiros seguem um a um (dois de cada vez): a barra mostra o envio e a leitura de cada um, e os cartões vão aparecendo. */
   async function handleFiles(files) {
     if (!files.length) return;
-    const note = document.createElement('div');
-    note.className = 'loading';
-    note.innerHTML = `<span class="spin"></span>A ler ${plural(files.length, 'ficheiro', 'ficheiros')} e a extrair o texto. Pode demorar alguns segundos…`;
-    $('#queue').append(note);
-    const fd = new FormData();
-    files.forEach((f) => fd.append('files', f));
-    try {
-      const res = await api('/uploads', { method: 'POST', body: fd });
-      const f = await getFacets();
-      note.remove();
-      if (!$('#sugnote') && res.some((u) => !u.error)) $('#queue').insertAdjacentHTML('afterbegin', '<div class="notice info" id="sugnote" style="margin-top:18px">Os campos assinalados com <span class="sugg">Sugerido — confirme</span> foram preenchidos automaticamente a partir do conteúdo do documento. Reveja-os e corrija o que for necessário antes de guardar.</div>');
-      for (const u of res) addCard(u, f);
-      updateSaveBar();
-    } catch (e) { note.remove(); toast(e.message, true); }
+    let stopped = false;
+    const panel = loadPanel({ title: files.length === 1 ? 'A ler o ficheiro…' : `A ler ${files.length} ficheiros…`, total: files.length, cancel: files.length > 1 ? () => { stopped = true; } : null });
+    $('#queue').append(panel.el);
+    const state = files.map(() => 0); // 0..1 de cada ficheiro: metade o envio, metade a leitura no servidor
+    let done = 0, next = 0, shown = 0, failed = 0;
+    const names = new Set();
+    const refresh = (status) => {
+      panel.set({ fraction: state.reduce((a, b) => a + b, 0) / files.length, done, count: files.length, status: status || `A ler: ${[...names].join(', ')}` });
+    };
+    refresh('A enviar para a biblioteca…');
+    let facets = null;
+    const worker = async () => {
+      while (next < files.length && !stopped) {
+        const i = next++;
+        const file = files[i];
+        names.add(file.name);
+        const fd = new FormData();
+        fd.append('files', file);
+        try {
+          const res = await uploadForm('/uploads', fd, {
+            onProgress: (p) => { state[i] = p * 0.5; refresh(); },
+            onSent: () => { state[i] = 0.5; refresh(`A extrair o texto de ${file.name}…`); },
+          });
+          facets = facets || (await getFacets());
+          if (!$('#sugnote') && res.some((u) => !u.error)) $('#queue').insertAdjacentHTML('afterbegin', '<div class="notice info" id="sugnote" style="margin-top:18px">Os campos assinalados com <span class="sugg">Sugerido — confirme</span> foram preenchidos automaticamente a partir do conteúdo do documento. Reveja-os e corrija o que for necessário antes de guardar.</div>');
+          for (const u of res) { addCard(u, facets); shown++; }
+          updateSaveBar();
+        } catch (e) { failed++; toast(`${file.name}: ${e.message}`, true); }
+        names.delete(file.name);
+        state[i] = 1; done++;
+        refresh(done === files.length ? 'Concluído.' : undefined);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    panel.set({ fraction: done / files.length, done, count: files.length, status: stopped && done < files.length ? 'Cancelado: os restantes não foram lidos.' : 'Concluído.', working: false });
+    panel.stop();
+    setTimeout(() => panel.remove(), shown || failed ? 900 : 2500);
   }
   const setStatus = (el, kind, text) => { const s = $('.status', el); s.className = 'status ' + kind; s.textContent = text; };
   function addCard(u, f) {

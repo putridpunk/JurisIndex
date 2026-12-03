@@ -93,6 +93,14 @@ const FS_ERRORS = {
   ENOSPC: 'Não há espaço livre suficiente no disco.', EBUSY: 'O ficheiro está a ser usado por outro programa.', ENOTDIR: 'O caminho indicado não é uma pasta.',
   EEXIST: 'Esse ficheiro ou pasta já existe.', EMFILE: 'Há demasiados ficheiros abertos. Feche outros programas e tente de novo.', EROFS: 'O destino só permite leitura.',
 };
+/** Aplica `fn` a cada item com no máximo `limit` tarefas em simultâneo; o resultado mantém a ordem dos itens. */
+export async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const run = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, run));
+  return out;
+}
 /** Mensagem de erro sempre em português: traduz erros do sistema e esconde textos técnicos em inglês de bibliotecas. */
 export function ptError(e, fallback = 'Ocorreu um erro inesperado. Tente novamente.') {
   if (e?.code && FS_ERRORS[e.code]) return FS_ERRORS[e.code];

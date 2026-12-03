@@ -191,3 +191,32 @@ test('leitura fraca: o filtro, a contagem e a fila só apanham o que foi lido po
   // só se revêem PDF e imagens: um .txt não entra na fila
   assert.equal((await send('POST', '/api/ocr/queue', { weak: true })).body.queued, 0);
 });
+
+test('mapLimit: respeita o limite de tarefas em simultâneo e mantém a ordem dos resultados', async () => {
+  const { mapLimit } = await import('../src/util.js');
+  let ativas = 0, maximo = 0;
+  const r = await mapLimit([30, 5, 20, 1, 10], 2, async (ms, i) => {
+    ativas++; maximo = Math.max(maximo, ativas);
+    await new Promise((res) => setTimeout(res, ms));
+    ativas--;
+    return i;
+  });
+  assert.deepEqual(r, [0, 1, 2, 3, 4]);
+  assert.equal(maximo, 2);
+  assert.deepEqual(await mapLimit([], 3, async () => 1), []);
+});
+
+test('carregar vários ficheiros de uma vez mantém a ordem e a importação em paralelo não duplica', async () => {
+  const mk = (names) => { const f = new FormData(); for (const [n, t] of names) f.append('files', new Blob([Buffer.from(t, 'utf8')]), n); return f; };
+  const textos = [['a-primeiro.txt', 'Texto inventado do primeiro ficheiro sobre arrendamento.'], ['b-segundo.txt', 'Texto inventado do segundo ficheiro sobre mandato.'], ['c-terceiro.txt', 'Texto inventado do terceiro ficheiro sobre doação.'], ['d-quarto.txt', 'Texto inventado do quarto ficheiro sobre usufruto.']];
+  const up = (await j('/api/uploads', { method: 'POST', body: mk(textos) })).body;
+  assert.deepEqual(up.map((u) => u.fileName), textos.map(([n]) => n), 'a resposta segue a ordem da seleção');
+  // dois ficheiros iguais no mesmo lote (lidos em paralelo): só um é guardado
+  const igual = 'Texto inventado repetido, sobre servidões de passagem e o respetivo registo.';
+  const f = mk([['rep-1.txt', igual], ['rep-2.txt', igual], ['outro-1.txt', 'Texto inventado diferente, sobre compropriedade.'], ['outro-2.txt', 'Mais um texto inventado, sobre propriedade horizontal.']]);
+  f.append('paths', 'rep-1.txt'); f.append('paths', 'rep-2.txt'); f.append('paths', 'outro-1.txt'); f.append('paths', 'outro-2.txt');
+  const r = (await j('/api/import', { method: 'POST', body: f })).body;
+  const por = (s) => r.filter((x) => x.status === s).length;
+  assert.equal(por('imported'), 3);
+  assert.equal(por('duplicate'), 1);
+});

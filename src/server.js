@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as store from './db.js';
 import { FILES_DIR, TMP_DIR, splitKeywords } from './db.js';
-import { ptError } from './util.js';
+import { ptError, mapLimit } from './util.js';
 import { validateFile, docxToHtml, decodeText, FileError, IMAGE_EXTS } from './extract.js';
 import { extractPool } from './pool.js';
 import { NATURES, suggestMetadata } from './suggest.js';
@@ -170,9 +170,9 @@ app.post(
   upload.array('files', 50),
   wrap(async (req, res) => {
     if (!req.files?.length) throw httpErr(400, 'Nenhum ficheiro recebido.');
-    const out = [];
-    for (const f of req.files) out.push(...(await processUploadMany(f, fixName(f.originalname))));
-    res.json(out);
+    // vários ficheiros são lidos em paralelo (uma tarefa por thread de leitura); a ordem da resposta é a da seleção
+    const parts = await mapLimit(req.files, extractPool.size, (f) => processUploadMany(f, fixName(f.originalname)));
+    res.json(parts.flat());
   }),
 );
 
@@ -537,10 +537,16 @@ app.post(
       ocr: req.body.ocr === '1',
       cleanMeta,
     };
-    const out = [];
-    for (const [i, f] of files.entries()) {
-      out.push(await importPath(f.path, fixName(f.originalname), String(paths[i] || f.originalname).slice(0, 500), opts));
-    }
+    // vários ficheiros são lidos em paralelo; os iguais esperam pelo primeiro da seleção (que é o que fica guardado)
+    const shas = await mapLimit(files, 4, (f) => sha256File(f.path));
+    const firstOf = new Map();
+    const out = await mapLimit(files, extractPool.size, (f, i) => {
+      const run = () => importPath(f.path, fixName(f.originalname), String(paths[i] || f.originalname).slice(0, 500), { ...opts, sha: shas[i] });
+      const prev = firstOf.get(shas[i]);
+      const p = prev ? prev.then(run, run) : run();
+      firstOf.set(shas[i], p);
+      return p;
+    });
     res.json(out);
   }),
 );

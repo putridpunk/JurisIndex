@@ -44,6 +44,15 @@ export function inheritFromEmail(meta, parent) {
 }
 export const DATE_RE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
+/** Uma trava por conteúdo: dois ficheiros iguais lidos ao mesmo tempo não se guardam duas vezes (o segundo espera pelo primeiro). */
+const shaLocks = new Map();
+async function lockSha(sha) {
+  while (shaLocks.has(sha)) await shaLocks.get(sha);
+  let open;
+  shaLocks.set(sha, new Promise((r) => { open = r; }));
+  return () => { shaLocks.delete(sha); open(); };
+}
+
 /** Valida o ficheiro, extrai o texto (numa worker thread) e sugere os metadados. */
 export async function analyzeFile(filePath, fileName) {
   const { ext, mime } = await validateFile(filePath, fileName);
@@ -57,9 +66,11 @@ export async function analyzeFile(filePath, fileName) {
  * @param opts { copy, folderCategory, tag, ocr, cleanMeta }
  */
 export async function importPath(filePath, fileName, rel, opts) {
+  let release = () => {};
   try {
     const { ext, mime } = await validateFile(filePath, fileName);
-    const sha = await sha256File(filePath);
+    const sha = opts.sha || await sha256File(filePath);
+    release = await lockSha(sha);
     const dup = store.findByHash(sha);
     if (dup) {
       if (!opts.copy) await rmFile(filePath);
@@ -97,7 +108,7 @@ export async function importPath(filePath, fileName, rel, opts) {
     for (const a of x.attachments || []) {
       const tmp = path.join(TMP_DIR, crypto.randomBytes(16).toString('hex'));
       await fsp.writeFile(tmp, a.buffer);
-      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
+      const r = await importPath(tmp, a.name, `${rel} (anexo)/${a.name}`, { ...opts, sha: undefined, copy: false, tag: opts.tag, parent: { subject: meta.title, date: meta.date } });
       if (r.status === 'imported') attached++;
     }
     return { fileName, rel, status: 'imported', id, title: meta.title, noText: x.text.length < 20, ocr: !!wantOcr, attachments: attached, near: near.map((n) => ({ id: n.id, title: n.title, similarity: n.similarity })) };
@@ -105,5 +116,7 @@ export async function importPath(filePath, fileName, rel, opts) {
     if (!opts.copy) await rmFile(filePath);
     if (!(e instanceof FileError)) console.error(e);
     return { fileName, rel, status: 'error', error: e instanceof FileError ? e.message : 'Não foi possível processar este ficheiro.' };
+  } finally {
+    release();
   }
 }

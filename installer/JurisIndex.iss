@@ -90,8 +90,9 @@ function AppIsRunning(): Boolean;
 var
   Code: Integer;
 begin
+  { caminhos completos do Windows: se houver outro «find» no PATH (por exemplo o do Git), a verificação falharia em silêncio }
   Result := Exec(ExpandConstant('{cmd}'),
-    '/C tasklist /FI "IMAGENAME eq JurisIndex.exe" /NH | find /I "JurisIndex.exe" > nul',
+    '/C ""' + ExpandConstant('{sys}\tasklist.exe') + '" /FI "IMAGENAME eq JurisIndex.exe" /NH | "' + ExpandConstant('{sys}\find.exe') + '" /I "JurisIndex.exe" > nul"',
     '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
