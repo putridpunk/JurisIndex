@@ -1,14 +1,21 @@
-# JurisIndex 1.1.0
+# JurisIndex 1.1.1
 
-> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.0.exe`.
+> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.1.exe`.
 
 **A sua biblioteca jurídica no computador.** Guarde acórdãos, pareceres, artigos, contratos e e-mails num só sítio e encontre qualquer coisa em segundos, mesmo uma frase dentro de um PDF com 200 páginas. Funciona só no seu computador: os documentos não saem de lá.
 
-Esta é a primeira versão pública. Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
+Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
+
+## Novidades da 1.1.1
+
+- **Correção no desinstalador (recomendada a quem já instalou a 1.1.0).** Em computadores onde existe outro programa chamado `find` à frente do do Windows (por exemplo, o do Git), o desinstalador não detetava que a aplicação estava aberta e desinstalava na mesma, deixando ficheiros para trás. Agora verifica sempre com os programas do Windows e recusa-se a avançar com a aplicação aberta. Para ficar com a correção, basta executar o novo instalador por cima da instalação existente; a biblioteca mantém-se.
+- **Carregamento de ficheiros mais transparente.** Ao carregar ficheiros, importar uma pasta ou guardar uma página web, aparece uma balança da justiça animada, uma barra de progresso com o ficheiro que está a ser lido e dicas que deslizam de lado (com botões para as pausar e navegar).
+- **Carregamento mais rápido.** Vários ficheiros são lidos ao mesmo tempo, e os ficheiros iguais no mesmo lote já não se guardam duas vezes.
+- **E-mails `.msg` mais bem lidos.** Os e-mails que só têm corpo em HTML (como as newsletters) já trazem o texto, e as imagens embutidas (logótipos e assinaturas) deixam de ser importadas como documentos soltos.
 
 ## Como instalar
 
-1. Descarregue **`JurisIndex-Setup-1.1.0.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
+1. Descarregue **`JurisIndex-Setup-1.1.1.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
 2. Se o Windows mostrar **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece porque o instalador ainda não tem assinatura digital paga; não significa que haja um problema.
 3. Leia a licença, carregue em «Aceito» e siga os passos. Não pede palavra-passe de administrador.
 4. No fim a aplicação abre no seu navegador. Nas vezes seguintes, abra o «JurisIndex» no menu Iniciar.
@@ -49,4 +56,4 @@ Use **«Aplicações e funcionalidades»** do Windows (em «Definições»), o a
 
 ## Dúvidas e erros
 
-Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.0), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
+Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.1), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
