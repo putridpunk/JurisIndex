@@ -13,10 +13,10 @@
       if (p) {
         var r = document.documentElement;
         r.style.setProperty('--scale', p.scale || 1);
-        ['font', 'theme', 'lh', 'ls', 'ws', 'width', 'tap', 'links', 'focus', 'motion'].forEach(function (k) {
+        ['font', 'theme', 'lh', 'ls', 'ws', 'width', 'tap', 'links', 'focus', 'motion', 'side'].forEach(function (k) {
           var v = p[k];
           if (k === 'theme' && v === 'auto') v = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          var neutral = k === 'width' ? v === 'wide' : (k === 'lh' || k === 'ls' || k === 'ws') ? v === 'normal' : (v === 'default' || v === 'light' || v === 'normal' || v === 'wide');
+          var neutral = k === 'width' ? v === 'wide' : (k === 'lh' || k === 'ls' || k === 'ws') ? v === 'normal' : (v === 'default' || v === 'light' || v === 'normal' || v === 'wide' || v === 'shown');
           if (v && !neutral) r.setAttribute('data-' + k, v);
         });
       }
@@ -26,13 +26,12 @@
 </head>
 <body>
   <a class="skip" href="#view">Saltar para o conteúdo</a>
-  <aside class="sidebar">
-    <a class="brand" href="#/">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#/" data-nav="/" title="Ir para o painel inicial" aria-label="JurisIndex: ir para o painel inicial">
       <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="5" fill="#e8d9b5"/><path d="M16 6v18M9 9h14M9 9l-3 8h6zM23 9l-3 8h6zM11 24h10" stroke="#22324d" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>Juris<b>Index</b></span>
     </a>
     <nav aria-label="Navegação principal">
-      <a href="#/" data-nav="/">Painel</a>
       <a href="#/library" data-nav="/library">Biblioteca</a>
       <a href="#/library?favorite=1" data-nav="/favorites">Favoritos</a>
       <a href="#/colecoes" data-nav="/colecoes">Coleções</a>
@@ -57,6 +56,7 @@
 
   <div class="main">
     <header class="topbar">
+      <button class="btn iconbtn" id="sideToggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-keyshortcuts="Control+B" title="Esconder o menu (Ctrl + B)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/></svg><span class="sr" id="sideToggleTxt">Esconder o menu</span></button>
       <form id="topSearch" role="search" autocomplete="off">
         <label for="topQ" class="sr">Pesquisar na biblioteca</label>
         <input id="topQ" type="search" placeholder="Pesquisar por título, autor, palavra-chave ou conteúdo">

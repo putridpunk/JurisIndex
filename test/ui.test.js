@@ -996,6 +996,10 @@ test('interface: acessibilidade fecha ao clicar fora, guarda na biblioteca e lar
   await page.click('#a11yTop');
   await page.waitForSelector('#dlg[open]');
   await page.click('label.opt:has-text("Papel creme")');
+  await page.click('label.switch:has-text("Botões maiores")'); // opções com duas alternativas são interruptores
+  await page.waitForFunction(() => document.documentElement.dataset.tap === 'large'); // a mudança faz uma transição
+  await page.click('label.switch:has-text("Botões maiores")');
+  await page.waitForFunction(() => !document.documentElement.dataset.tap);
   await page.waitForTimeout(900); // a onda de cores demora um instante
   await page.mouse.click(5, 5); // fora da caixa
   await page.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 5000 });
@@ -1017,5 +1021,25 @@ test('interface: acessibilidade fecha ao clicar fora, guarda na biblioteca e lar
   await page.waitForSelector('[data-basics]', { timeout: 15000 });
   assert.equal(await page.evaluate(() => location.hash), '#/upload');
   await fetch(base + '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a11y: { theme: 'light' } }) });
+  await page.close();
+});
+
+test('interface: o nome da app leva ao painel (sem botão «Painel») e o menu esconde-se e volta com o botão pequeno', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/library`);
+  await page.waitForSelector('#sideToggle');
+  assert.equal(await page.locator('.sidebar nav a', { hasText: /^Painel$/ }).count(), 0);
+  await page.click('.brand');
+  await page.waitForFunction(() => location.hash === '#/' || location.hash === '');
+  await page.click('#sideToggle');
+  await page.waitForFunction(() => document.documentElement.dataset.side === 'hidden');
+  assert.equal(await page.locator('.sidebar').isVisible(), false);
+  assert.equal(await page.getAttribute('#sideToggle', 'aria-expanded'), 'false');
+  await page.reload();
+  await page.waitForSelector('#sideToggle');
+  assert.equal(await page.locator('.sidebar').isVisible(), false, 'continua escondido depois de recarregar');
+  await page.click('#sideToggle');
+  await page.waitForFunction(() => !document.documentElement.dataset.side);
+  assert.equal(await page.locator('.sidebar').isVisible(), true);
   await page.close();
 });

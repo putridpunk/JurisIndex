@@ -2,9 +2,9 @@
 import { $, $$, dialog, toast, closeAnimated, getSettings } from './core.js';
 
 const KEY = 'jurisindex.a11y';
-export const DEFAULTS = { scale: 1, font: 'default', theme: 'light', lh: 'normal', ls: 'normal', ws: 'normal', width: 'wide', tap: 'normal', links: 'default', focus: 'default', motion: 'default', keys: 'on', rate: 1 };
-const ATTRS = { font: 'font', theme: 'theme', lh: 'lh', ls: 'ls', ws: 'ws', width: 'width', tap: 'tap', links: 'links', focus: 'focus', motion: 'motion' };
-const NEUTRAL = new Set(['default', 'light', 'normal', 'wide']);
+export const DEFAULTS = { scale: 1, font: 'default', theme: 'light', lh: 'normal', ls: 'normal', ws: 'normal', width: 'wide', tap: 'normal', links: 'default', focus: 'default', motion: 'default', keys: 'on', side: 'shown', rate: 1 };
+const ATTRS = { font: 'font', theme: 'theme', lh: 'lh', ls: 'ls', ws: 'ws', width: 'width', tap: 'tap', links: 'links', focus: 'focus', motion: 'motion', side: 'side' };
+const NEUTRAL = new Set(['default', 'light', 'normal', 'wide', 'shown']);
 
 let prefs = { ...DEFAULTS };
 
@@ -54,15 +54,28 @@ export function applyPrefs(p = prefs, { persist = true } = {}) {
     try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* armazenamento indisponível */ }
     saveRemote();
   }
+  syncSideToggle();
   window.dispatchEvent(new CustomEvent('a11y-change'));
 }
+
+/** Botão pequeno do topo: esconde e volta a mostrar o menu da esquerda (a escolha fica guardada). */
+function syncSideToggle() {
+  const btn = document.getElementById('sideToggle');
+  if (!btn) return;
+  const hidden = prefs.side === 'hidden';
+  btn.setAttribute('aria-expanded', String(!hidden));
+  btn.title = hidden ? 'Mostrar o menu (Ctrl + B)' : 'Esconder o menu (Ctrl + B)';
+  const t = document.getElementById('sideToggleTxt');
+  if (t) t.textContent = hidden ? 'Mostrar o menu' : 'Esconder o menu';
+}
+export const toggleSide = () => setPref({ side: prefs.side === 'hidden' ? 'shown' : 'hidden' });
 export const getPrefs = () => ({ ...prefs });
 /* Mudar de cores: uma onda circular parte do sítio onde se carregou e cobre a página. */
 let origin = { x: innerWidth / 2, y: 0 };
 document.addEventListener('pointerdown', (e) => { origin = { x: e.clientX, y: e.clientY }; }, true);
 function withWave(change) {
   const root = document.documentElement;
-  if (!document.startViewTransition || root.dataset.motion === 'reduce' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return change();
+  if (!document.startViewTransition || root.dataset.motion === 'reduce' || prefs.motion === 'reduce') return change();
   const { x, y } = origin;
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   root.classList.add('theming');
@@ -71,9 +84,18 @@ function withWave(change) {
   t.finished.finally(() => root.classList.remove('theming'));
 }
 export const setPref = (patch) => {
-  if ('theme' in patch && patch.theme !== prefs.theme) withWave(() => applyPrefs({ ...prefs, ...patch }));
-  else applyPrefs({ ...prefs, ...patch });
+  const change = () => applyPrefs({ ...prefs, ...patch });
+  if ('theme' in patch && patch.theme !== prefs.theme) withWave(change);
+  else if (Object.keys(patch).some((k) => k !== 'rate' && patch[k] !== prefs[k])) fadeChange(change);
+  else change();
 };
+/* as outras mudanças (letra, tamanho, espaços…) fazem uma transição suave em vez de saltar */
+function fadeChange(change) {
+  const root = document.documentElement;
+  if (!document.startViewTransition || root.dataset.motion === 'reduce' || prefs.motion === 'reduce') return change();
+  root.classList.add('fading');
+  document.startViewTransition(change).finished.finally(() => root.classList.remove('fading'));
+}
 
 /** Parâmetros que fazem a pré-visualização (documentos Word, texto, etc.) respeitar as mesmas preferências. */
 export function a11yQuery() {
@@ -110,6 +132,10 @@ export const readPage = () => speak(($('#view')?.innerText || '').slice(0, 20000
 const opt = (name, value, label, cur, style = '') =>
   `<label class="opt"><input type="radio" name="${name}" value="${value}" ${String(cur) === String(value) ? 'checked' : ''}><span style="${style}">${label}</span></label>`;
 
+/** Opção com só duas alternativas: um interruptor (ligado = valor «on»). */
+const sw = (name, on, off, label, cur, hint = '') =>
+  `<label class="switch"><input type="checkbox" role="switch" name="${name}" data-on="${on}" data-off="${off}" ${String(cur) === String(on) ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span class="swl">${label}${hint ? `<small>${hint}</small>` : ''}</span></label>`;
+
 const FONTS = [
   ['default', 'Padrão (Inter)', ''], ['atk', 'Alta legibilidade', "font-family:'Atkinson Hyperlegible',sans-serif"],
   ['dys', 'Dislexia (OpenDyslexic)', "font-family:'OpenDyslexic',sans-serif"], ['lex', 'Leitura fácil (Lexend)', "font-family:'Lexend',sans-serif"],
@@ -129,12 +155,15 @@ export async function openA11yDialog() {
     <h3>Espaço entre linhas</h3>${radios('lh', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}
     <h3>Espaço entre letras</h3>${radios('ls', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}
     <h3>Espaço entre palavras</h3>${radios('ws', [['normal', 'Normal'], ['wide', 'Amplo'], ['wider', 'Muito amplo']])}
-    <h3>Largura do texto</h3>${radios('width', [['wide', 'Larga (predefinida)'], ['narrow', 'Estreita (linhas mais curtas)']])}
-    <h3>Botões e ligações</h3>${radios('tap', [['normal', 'Botões normais'], ['large', 'Botões maiores']])}
-    ${radios('links', [['default', 'Ligações normais'], ['underline', 'Sublinhar sempre as ligações']])}
-    ${radios('focus', [['default', 'Realce de teclado normal'], ['strong', 'Realce de teclado forte']])}
-    ${radios('motion', [['default', 'Animações normais'], ['reduce', 'Reduzir animações']])}
-    <h3>Atalhos de teclado</h3>${radios('keys', [['on', 'Atalhos de uma tecla ligados (g, n, f, ? e /)'], ['off', 'Atalhos de uma tecla desligados']])}
+    <h3>Leitura e movimento</h3>
+    <div class="switches">
+      ${sw('width', 'narrow', 'wide', 'Linhas de texto mais curtas', p.width)}
+      ${sw('tap', 'large', 'normal', 'Botões maiores', p.tap)}
+      ${sw('links', 'underline', 'default', 'Sublinhar sempre as ligações', p.links)}
+      ${sw('focus', 'strong', 'default', 'Realce de teclado forte', p.focus)}
+      ${sw('motion', 'reduce', 'default', 'Reduzir animações', p.motion, 'Desligado: a aplicação anima as mudanças (por exemplo, a onda ao mudar de cores).')}
+      ${sw('keys', 'on', 'off', 'Atalhos de uma tecla (g, n, f, ? e /)', p.keys)}
+    </div>
     ${ttsAvailable() ? `<h3>Leitura em voz alta</h3><div class="sizeRow"><button type="button" class="btn" id="a_read">Ler esta página</button><button type="button" class="btn" id="a_stop">Parar a leitura</button>
       <label for="a_rate" class="lbl" style="margin-left:6px">Velocidade</label>
       <select id="a_rate" style="width:auto">${[[0.7, 'Lenta'], [0.85, 'Um pouco lenta'], [1, 'Normal'], [1.2, 'Rápida'], [1.5, 'Muito rápida']].map(([v, l]) => `<option value="${v}" ${v === p.rate ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
@@ -176,6 +205,7 @@ function bind(d) {
   $('#a_inc', d).onclick = () => setScale(getPrefs().scale + 0.1);
   $('#a_reset_size', d).onclick = () => setScale(1);
   $$('input[type=radio]', d).forEach((r) => (r.onchange = () => setPref({ [r.name]: r.value })));
+  $$('input[role=switch]', d).forEach((s) => (s.onchange = () => setPref({ [s.name]: s.checked ? s.dataset.on : s.dataset.off })));
   const rate = $('#a_rate', d);
   if (rate) rate.onchange = () => setPref({ rate: +rate.value });
   $('#a_read', d)?.addEventListener('click', readPage);
@@ -183,12 +213,15 @@ function bind(d) {
   $('#a_reset', d).onclick = () => {
     applyPrefs(DEFAULTS);
     $$('input[type=radio]', d).forEach((r) => (r.checked = String(getPrefs()[r.name]) === r.value));
+    $$('input[role=switch]', d).forEach((s) => (s.checked = String(getPrefs()[s.name]) === s.dataset.on));
     setScale(1);
     toast('Preferências repostas.');
   };
 }
 
 export function initA11y() {
+  document.getElementById('sideToggle')?.addEventListener('click', toggleSide);
+  document.addEventListener('keydown', (e) => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSide(); } });
   const hadLocal = !!localStorage.getItem(KEY);
   applyPrefs(loadPrefs(), { persist: false });
   // a cópia guardada na biblioteca prevalece (sobrevive a tudo); se ainda não existir, envia-se a local

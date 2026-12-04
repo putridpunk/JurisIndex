@@ -843,3 +843,28 @@ html.theming::view-transition-new(root) { z-index: 2; }
 .opt input:checked + span { animation: pop .25s var(--ease); }
 details.step[open] > .stepbody { animation: rise .28s var(--ease) both; }
 #tutorial.has-preview { max-height: 84vh; }
+
+/* interruptores (opções com duas alternativas) */
+.a11y .switches { display: grid; gap: 4px; }
+.a11y .switch { display: flex; align-items: flex-start; gap: 14px; padding: 8px 4px; cursor: pointer; position: relative; min-height: var(--tap); }
+.a11y .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; margin: 0; cursor: pointer; }
+.a11y .switch .track { flex: none; position: relative; width: 52px; height: 30px; border-radius: 999px; border: 2px solid var(--border-strong); background: var(--line-2); transition: background-color .25s ease, border-color .25s ease; margin-top: 1px; }
+.a11y .switch .track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-3); transition: transform .3s cubic-bezier(.3, 1.4, .5, 1), background-color .25s ease; }
+.a11y .switch input:checked + .track { background: var(--navy); border-color: var(--navy); }
+.a11y .switch input:checked + .track::after { transform: translateX(22px); background: var(--card); }
+.a11y .switch input:focus-visible + .track { outline: 3px solid #b58a2f; outline-offset: 2px; }
+.a11y .switch .swl { line-height: 1.4; padding-top: 3px; }
+.a11y .switch .swl small { display: block; color: var(--ink-3); font-size: .85rem; }
+html[data-theme='contrast'] .a11y .switch input:checked + .track { background: #ffee00; border-color: #ffee00; }
+html[data-theme='contrast'] .a11y .switch input:checked + .track::after { background: #000; }
+
+/* transição suave ao mudar letra, tamanho ou espaços */
+html.fading::view-transition-old(root) { animation: fadeout .32s ease both; }
+html.fading::view-transition-new(root) { animation: fade .32s ease both; }
+
+/* menu da esquerda escondido */
+html[data-side='hidden'] body { grid-template-columns: minmax(0, 1fr); }
+html[data-side='hidden'] .sidebar { display: none; }
+.iconbtn { flex: none; display: inline-grid; place-items: center; padding: 0; width: var(--tap); min-width: 44px; }
+.brand.active { box-shadow: inset 0 -2px 0 #e8d9b5; }
+.brand:hover { opacity: .88; }
