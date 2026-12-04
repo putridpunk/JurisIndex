@@ -8,8 +8,9 @@ const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|web
 export default async function uploadView() {
   view.innerHTML = `
     <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, Word (DOCX, DOC), TXT, RTF, ODT, páginas web guardadas (HTML), e-mails (EML e MSG, com os anexos) e imagens digitalizadas (JPG, PNG, WEBP, BMP). Pode escolher vários ficheiros de uma só vez.</p></div></div>
-    <ol class="steps"><li>Escolha os ficheiros</li><li>Reveja os dados sugeridos</li><li>Guarde na biblioteca</li></ol>
+    <details class="step" id="step1" open><summary><span class="stepn">1</span><span class="stept">Escolha os ficheiros</span><span class="stepinfo" id="info1"></span></summary><div class="stepbody">
     <label class="drop" id="drop" for="pick"><strong>Arraste os ficheiros para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
+    <div id="loadSlot"></div>
     <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.html,.htm,.eml,.msg,.jpg,.jpeg,.png,.webp,.bmp">
     <section class="card" style="margin-top:18px" aria-labelledby="webH">
       <h2 id="webH">Guardar uma página web</h2>
@@ -36,7 +37,9 @@ export default async function uploadView() {
       <input id="pickRefs" type="file" class="sr" accept=".bib,.bibtex,.ris,.txt">
       <div id="refPanel" aria-live="polite"></div>
     </section>
-    <div id="queue"></div>`;
+    </div></details>
+    <details class="step" id="step2"><summary><span class="stepn">2</span><span class="stept">Reveja os dados sugeridos</span><span class="stepinfo" id="info2">Disponível depois de escolher os ficheiros</span></summary><div class="stepbody" id="review"><p class="muted" id="reviewNone">Depois de escolher os ficheiros, os avisos (ficheiros repetidos, textos quase iguais, leituras fracas) aparecem aqui.</p></div></details>
+    <details class="step" id="step3"><summary><span class="stepn">3</span><span class="stept">Guarde na biblioteca</span><span class="stepinfo" id="info3">Disponível depois de escolher os ficheiros</span></summary><div class="stepbody"><div id="queue"></div></div></details>`;
   const drop = $('#drop'), pick = $('#pick');
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
@@ -254,7 +257,7 @@ export default async function uploadView() {
     if (!files.length) return;
     let stopped = false;
     const panel = loadPanel({ title: files.length === 1 ? 'A ler o ficheiro…' : `A ler ${files.length} ficheiros…`, total: files.length, cancel: files.length > 1 ? () => { stopped = true; } : null });
-    $('#queue').append(panel.el);
+    $('#loadSlot').append(panel.el);
     const state = files.map(() => 0); // 0..1 de cada ficheiro: metade o envio, metade a leitura no servidor
     let done = 0, next = 0, shown = 0, failed = 0;
     const details = new Map(); // ficheiro em curso → o que está a acontecer com ele
@@ -283,9 +286,10 @@ export default async function uploadView() {
             },
           });
           facets = facets || (await getFacets());
-          if (!$('#sugnote') && res.some((u) => !u.error)) $('#queue').insertAdjacentHTML('afterbegin', '<div class="notice info" id="sugnote" style="margin-top:18px">Os campos assinalados com <span class="sugg">Sugerido — confirme</span> foram preenchidos automaticamente a partir do conteúdo do documento. Reveja-os e corrija o que for necessário antes de guardar.</div>');
+          if (!$('#sugnote') && res.some((u) => !u.error)) $('#review').insertAdjacentHTML('afterbegin', '<div class="notice info" id="sugnote">Os campos assinalados com <span class="sugg">Sugerido — confirme</span> foram preenchidos automaticamente a partir do conteúdo do documento. Reveja-os e corrija o que for necessário antes de guardar.</div>');
           for (const u of res) { addCard(u, facets); shown++; }
           updateSaveBar();
+          refreshSteps(true);
         } catch (e) { failed++; toast(`${file.name}: ${e.message}`, true); }
         stopWatch();
         details.delete(i);
@@ -299,54 +303,101 @@ export default async function uploadView() {
     setTimeout(() => panel.remove(), shown || failed ? 900 : 2500);
   }
   const setStatus = (el, kind, text) => { const s = $('.status', el); s.className = 'status ' + kind; s.textContent = text; };
+  /** Passos 2 e 3: resumo dos avisos e da lista; abre e fecha os passos conforme haja ficheiros. */
+  const alertsByCard = new Map();
+  function refreshSteps(arrived) {
+    const total = cards.size, pending = [...cards.values()].filter((c) => !c.saved).length;
+    const withAlerts = [...alertsByCard.values()].filter((x) => x.html).length;
+    $('#info1').textContent = total ? plural(total, 'ficheiro na lista', 'ficheiros na lista') : '';
+    $('#info2').textContent = !total ? 'Disponível depois de escolher os ficheiros' : withAlerts ? plural(withAlerts, 'ficheiro com avisos', 'ficheiros com avisos') : 'Sem avisos';
+    $('#info3').textContent = !total ? 'Disponível depois de escolher os ficheiros' : pending ? plural(pending, 'documento por guardar', 'documentos por guardar') : 'Tudo guardado';
+    const list = [...alertsByCard.values()].filter((x) => x.html).map((x) => x.html).join('');
+    $('#reviewNone')?.remove();
+    let box = $('#alerts');
+    if (!box) { box = document.createElement('div'); box.id = 'alerts'; $('#review').append(box); }
+    box.innerHTML = list || (total ? '<p class="muted">Nada de especial a rever: não há ficheiros repetidos nem avisos. Confirme os dados de cada ficheiro no passo 3.</p>' : '');
+    if (arrived && total) { $('#step1').open = false; $('#step2').open = withAlerts > 0; $('#step3').open = true; }
+  }
+  const BASICS = [['title', 'Título'], ['author', 'Autor(es)'], ['date', 'Data'], ['nature', 'Natureza']];
   function addCard(u, f) {
     const el = document.createElement('section');
     el.className = 'card up-card';
     if (u.error) {
-      el.innerHTML = `<div class="up-head"><h2>${esc(u.fileName)}</h2><span class="status error">Não adicionado</span></div><div class="notice err">${esc(u.error)}</div><button class="btn" data-x>Dispensar</button>`;
+      el.innerHTML = `<div class="up-head"><h3>${esc(u.fileName)}</h3><span class="status error">Não adicionado</span></div><div class="notice err">${esc(u.error)}</div><button class="btn" data-x>Dispensar</button>`;
       $('[data-x]', el).onclick = () => el.remove();
       $('#queue').append(el);
       return;
     }
     const s = u.suggestions;
     const marked = { title: !!s.title, author: !!s.author, nature: !!s.nature, date: !!s.date, source: !!s.source, keywords: s.keywords.length > 0, description: !!s.description };
+    const flags = [u.duplicate ? 'Já existe na biblioteca' : '', u.near?.length ? 'Quase igual a outro' : '', u.warnings.length ? plural(u.warnings.length, 'aviso', 'avisos') : ''].filter(Boolean);
     el.innerHTML = `
-      <div class="up-head"><h2>${extBadge(u.ext)}${esc(u.fileName)}</h2><span class="status">Por guardar</span></div>
-      ${u.duplicate ? `<div class="notice warn">Este ficheiro parece já existir na biblioteca: <a href="#/doc/${u.duplicate.id}" target="_blank" rel="noopener">${esc(u.duplicate.title)}</a>. Pode guardá-lo na mesma ou removê-lo da lista.</div>` : ''}
-      ${u.near?.length ? `<div class="notice warn">${nearChip(u.near, 'upload')} O texto é quase igual ao de um documento já guardado. Passe o rato sobre a etiqueta para ver detalhes.</div>` : ''}
-      ${u.warnings.map((w) => `<div class="notice warn">${esc(w)}</div>`).join('')}
-      <div class="up-body">
+      <div class="up-head"><h3>${extBadge(u.ext)}${esc(u.fileName)}</h3><span class="status">Por guardar</span></div>
+      <p class="muted up-sub">${fmtSize(u.size)}${u.pages ? ` · ${plural(u.pages, 'página', 'páginas')}` : ''} · ${u.textLength.toLocaleString('pt-PT')} caracteres lidos${flags.length ? ` · <span class="up-flag">${flags.map(esc).join(' · ')}</span>` : ''}</p>
+      <dl class="up-basics" data-basics></dl>
+      ${u.needsOcr ? '<label class="check"><input type="checkbox" data-ocr checked> Ler o texto por OCR depois de guardar (torna o documento pesquisável)</label>' : ''}
+      <div class="msg"></div>
+      <div class="actions"><button type="button" class="btn" data-edit>Alterar detalhes</button><button type="button" class="btn danger" data-x>Remover da lista</button></div>
+      <div class="up-detail" hidden><div class="up-body">
         <form>${metaFields({ ...s, tags: [], category: '' }, f, { suggested: marked })}</form>
         <div><fieldset class="fset"><legend>Ficheiro</legend>
           <div class="fileinfo"><span><b>Nome:</b> ${esc(u.fileName)}</span><span><b>Tamanho:</b> ${fmtSize(u.size)}${u.pages ? ` · ${plural(u.pages, 'página', 'páginas')}` : ''}</span>
           <span><b>Texto lido:</b> ${u.textLength.toLocaleString('pt-PT')} caracteres</span>
           ${s.savedBy || s.fileCreated ? `<span><b>Guardado por:</b> ${esc(s.savedBy || 'não indicado')}${s.fileCreated ? ` · criado em ${esc(fmtDate(s.fileCreated))}` : ''} <span class="muted">(só informação: não é o autor nem a data)</span></span>` : ''}
           ${s.identifiers?.length ? `<span><b>Identificadores detetados:</b> ${s.identifiers.map(esc).join('; ')}</span>` : ''}</div>
-          ${u.needsOcr ? '<label class="check"><input type="checkbox" data-ocr checked> Ler o texto por OCR depois de guardar (torna o documento pesquisável)</label>' : ''}
           ${s.doi && settings.onlineLookup ? '<div class="actions" style="margin-bottom:8px"><button type="button" class="btn" data-doi>Completar com o DOI (' + esc(s.doi) + ')</button></div>' : ''}
           ${aiSuggestButton(settings) ? `<div class="actions" style="margin-bottom:8px">${aiSuggestButton(settings)}</div>` : ''}
-          <div class="actions"><button type="button" class="btn" data-prev>Ver pré-visualização</button> <button type="button" class="btn danger" data-x>Remover da lista</button></div>
-          <div class="previewbox" hidden style="margin-top:14px"></div></fieldset>
-          <div class="msg"></div></div>
-      </div>`;
-    const form = bindMetaFields(el, { keywords: s.keywords, tags: [] });
-    $('form', el).onsubmit = (e) => e.preventDefault();
-    bindAiSuggest(el, form, `/uploads/${u.uploadId}/ai-suggest`);
-    const doiBtn = $('[data-doi]', el);
+          <div class="actions"><button type="button" class="btn" data-prev>Ver pré-visualização</button></div>
+          <div class="previewbox" hidden style="margin-top:14px"></div></fieldset></div>
+      </div></div>`;
+    // os campos e os botões do pop-up ficam no bloco «.up-body», que viaja entre o cartão e o pop-up
+    const body = $('.up-body', el);
+    const form = bindMetaFields(body, { keywords: s.keywords, tags: [] });
+    $('form', body).onsubmit = (e) => e.preventDefault();
+    bindAiSuggest(body, form, `/uploads/${u.uploadId}/ai-suggest`);
+    const summarize = () => {
+      const r = form.read();
+      const val = (k) => (k === 'date' ? fmtDate(r.date) : r[k]);
+      $('[data-basics]', el).innerHTML = BASICS.map(([k, label]) => `<div><dt>${label}</dt><dd>${val(k) ? esc(val(k)) : '<span class="muted">Por preencher</span>'}${marked[k] && r[k] === s[k] ? ' <span class="sugg">Sugerido</span>' : ''}</dd></div>`).join('')
+        + (r.keywords.length ? `<div><dt>Palavras-chave</dt><dd>${r.keywords.slice(0, 6).map(esc).join('; ')}${r.keywords.length > 6 ? '…' : ''}</dd></div>` : '');
+    };
+    summarize();
+    const doiBtn = $('[data-doi]', body);
     if (doiBtn) doiBtn.onclick = async () => {
       try { form.fill(await api('/lookup/doi', jsonOpts('POST', { doi: s.doi })), false); toast('Dados completados a partir do DOI. Reveja antes de guardar.'); } catch (err) { toast(err.message, true); }
     };
-    $('[data-prev]', el).onclick = (e) => {
-      const box = $('.previewbox', el);
+    $('[data-prev]', body).onclick = (e) => {
+      const box = $('.previewbox', body);
       if (box.hidden) { box.innerHTML = `<iframe title="Pré-visualização de ${esc(u.fileName)}" src="/api/uploads/${u.uploadId}/preview"></iframe>`; box.hidden = false; e.target.textContent = 'Ocultar pré-visualização'; }
       else { box.hidden = true; box.innerHTML = ''; e.target.textContent = 'Ver pré-visualização'; }
     };
+    // «Alterar detalhes»: o bloco com todos os campos passa para um pop-up deste ficheiro e volta ao cartão ao fechar
+    const edit = () => {
+      const detail = $('.up-detail', el);
+      const dlg = document.createElement('dialog');
+      dlg.className = 'wide up-dialog';
+      dlg.setAttribute('aria-label', `Detalhes de ${u.fileName}`);
+      dlg.innerHTML = `<h3>Detalhes de «${esc(u.fileName)}»</h3><div class="up-dialog-body"></div><div class="row"><button type="button" class="btn primary" data-ok>Concluído</button></div>`;
+      $('.up-dialog-body', dlg).append(body);
+      document.body.append(dlg);
+      dlg.addEventListener('close', () => { detail.append(body); dlg.remove(); summarize(); });
+      $('[data-ok]', dlg).onclick = () => dlg.close();
+      dlg.showModal();
+      return dlg;
+    };
+    $('[data-edit]', el).onclick = edit;
     $('[data-x]', el).onclick = async () => {
       if (!(await confirmDlg('Remover da lista?', `“${u.fileName}” não será guardado na biblioteca.`, 'Remover'))) return;
       await api('/uploads/' + u.uploadId, { method: 'DELETE' }).catch(() => {});
-      cards.delete(el); el.remove(); updateSaveBar();
+      cards.delete(el); alertsByCard.delete(el); el.remove(); updateSaveBar(); refreshSteps();
     };
-    cards.set(el, { u, form, saved: false });
+    const alertHtml = [
+      u.duplicate ? `<div class="notice warn">Este ficheiro parece já existir na biblioteca: <a href="#/doc/${u.duplicate.id}" target="_blank" rel="noopener">${esc(u.duplicate.title)}</a>. Pode guardá-lo na mesma ou removê-lo da lista, no passo 3.</div>` : '',
+      u.near?.length ? `<div class="notice warn">${nearChip(u.near, 'upload')} O texto é quase igual ao de um documento já guardado. Passe o rato sobre a etiqueta para ver detalhes.</div>` : '',
+      ...u.warnings.map((w) => `<div class="notice warn">${esc(w)}</div>`),
+    ].join('');
+    alertsByCard.set(el, { html: alertHtml ? `<div class="alertgroup"><h4>${esc(u.fileName)}</h4>${alertHtml}</div>` : '' });
+    cards.set(el, { u, form, saved: false, edit });
     $('#queue').append(el);
   }
   function updateSaveBar() {
@@ -371,12 +422,12 @@ export default async function uploadView() {
       let ok = 0;
       for (const [el, c] of pending) {
         const form = $('form', el);
-        if (!form.reportValidity()) { setStatus(el, 'error', 'Corrija os campos'); btn.disabled = false; el.scrollIntoView({ block: 'center' }); return; }
+        if (!form.reportValidity()) { setStatus(el, 'error', 'Corrija os campos'); btn.disabled = false; el.scrollIntoView({ block: 'center' }); const dlg = c.edit(); setTimeout(() => $('form', dlg).reportValidity(), 60); return; }
         setStatus(el, 'saving', 'A guardar…');
         try {
           const doc = await api('/documents', jsonOpts('POST', { uploadId: c.u.uploadId, ocr: !!$('[data-ocr]', el)?.checked, ...c.form.read() }));
           c.saved = true; ok++;
-          $$('input,textarea,button[data-x]', el).forEach((x) => (x.disabled = true));
+          $$('input,textarea,button[data-x],button[data-edit]', el).forEach((x) => (x.disabled = true));
           $$('.chipbox button', el).forEach((x) => x.remove());
           setStatus(el, 'saved', 'Guardado');
           $('.msg', el).innerHTML = `<div class="notice ok">Documento guardado. <a href="#/doc/${doc.id}">Abrir a ficha</a></div>`;
@@ -386,6 +437,7 @@ export default async function uploadView() {
         }
       }
       invalidate();
+      refreshSteps();
       if (ok) toast(`${plural(ok, 'documento guardado', 'documentos guardados')} com sucesso.`);
       updateSaveBar();
     };

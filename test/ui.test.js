@@ -924,7 +924,7 @@ test('interface: o painel de carregamento mostra a balança, a barra e dicas que
   await page.evaluate(async () => {
     const { loadPanel } = await import('/loadpanel.js');
     window.__lp = loadPanel({ title: 'A ler 3 ficheiros…', total: 3, cancel: () => { window.__cancelado = true; } });
-    document.querySelector('#queue').append(window.__lp.el);
+    document.querySelector('#loadSlot').append(window.__lp.el);
   });
   assert.equal(await page.locator('.loadpanel svg.lp-scale').count(), 1, 'a balança aparece no topo');
   assert.equal(await page.getAttribute('.loadpanel .lp-bar', 'aria-valuenow'), '0');

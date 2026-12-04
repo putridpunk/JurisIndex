@@ -4,7 +4,7 @@
  *   JurisIndex.exe app --stop     → fecha a aplicação que estiver aberta
  * O servidor corre num processo à parte (o próprio runtime, em modo Node) e fecha-se com a janela.
  */
-const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, screen } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -47,23 +47,25 @@ function iconPath() {
   return undefined;
 }
 
-function buildMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Ficheiro', submenu: [{ label: 'Fechar o JurisIndex', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }] },
-    { label: 'Editar', submenu: [
-      { role: 'undo', label: 'Anular' }, { role: 'redo', label: 'Repetir' }, { type: 'separator' },
-      { role: 'cut', label: 'Cortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' },
-    ] },
-    { label: 'Ver', submenu: [
-      { role: 'reload', label: 'Recarregar' }, { type: 'separator' },
-      { role: 'resetZoom', label: 'Tamanho normal' }, { role: 'zoomIn', label: 'Aumentar' }, { role: 'zoomOut', label: 'Diminuir' }, { type: 'separator' },
-      { role: 'togglefullscreen', label: 'Ecrã inteiro' },
-    ] },
-  ]));
+// sem barra de menus (como o Discord ou o Spotify): os atalhos de uso corrente continuam a funcionar
+function shortcuts(contents) {
+  contents.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return;
+    const ctrl = i.control || i.meta;
+    const k = i.key;
+    const zoom = (d) => contents.setZoomLevel(d === 0 ? 0 : Math.max(-3, Math.min(5, contents.getZoomLevel() + d)));
+    if (ctrl && (k === '+' || k === '=')) { zoom(0.5); e.preventDefault(); }
+    else if (ctrl && (k === '-' || k === '_')) { zoom(-0.5); e.preventDefault(); }
+    else if (ctrl && k === '0') { zoom(0); e.preventDefault(); }
+    else if (k === 'F5' || (ctrl && k.toLowerCase() === 'r')) { contents.reload(); e.preventDefault(); }
+    else if (k === 'F11') { const w = BrowserWindow.fromWebContents(contents); w?.setFullScreen(!w.isFullScreen()); e.preventDefault(); }
+    else if (ctrl && k.toLowerCase() === 'q') { app.quit(); e.preventDefault(); }
+  });
 }
 
 // links dentro da aplicação abrem numa janela própria; ligações externas abrem no navegador do utilizador
 function guard(contents) {
+  shortcuts(contents);
   contents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(BASE + '/')) return { action: 'allow', overrideBrowserWindowOptions: { icon: iconPath(), autoHideMenuBar: true, width: 1100, height: 800 } };
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -77,8 +79,9 @@ function guard(contents) {
 }
 
 async function createWindow() {
+  const wa = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 900, minHeight: 600, title: 'JurisIndex', icon: iconPath(), backgroundColor: '#ffffff', show: false,
+    width: Math.min(1280, wa.width), height: Math.min(860, wa.height), minWidth: 900, minHeight: 600, title: 'JurisIndex', icon: iconPath(), backgroundColor: '#ffffff', show: false,
     webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -114,7 +117,7 @@ async function main() {
   app.setAppUserModelId('JurisIndex');
   // sem pedidos de permissões (câmara, localização, notificações…): a aplicação não precisa de nenhuma
   session.defaultSession.setPermissionRequestHandler((_c, _p, cb) => cb(false));
-  buildMenu();
+  Menu.setApplicationMenu(null);
 
   if (!(await ping())) {
     startServer();
