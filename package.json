@@ -1,6 +1,6 @@
 {
   "name": "jurisindex",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Biblioteca jurídica digital pessoal",
   "main": "src/server.js",
   "scripts": {
