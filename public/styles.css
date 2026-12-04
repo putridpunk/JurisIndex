@@ -866,9 +866,11 @@ html.fading::view-transition-new(root) { animation: fade .32s ease both; }
 html[data-side='hidden'] body { grid-template-columns: minmax(0, 1fr); }
 html[data-side='hidden'] .sidebar { display: none; }
 .iconbtn { flex: none; display: inline-grid; place-items: center; padding: 0; width: var(--tap); min-width: 44px; }
-.brand.active { box-shadow: inset 0 -2px 0 #e8d9b5; }
 .brand:hover { opacity: .88; }
 
 /* topo em janelas estreitas: a pesquisa passa para a linha de baixo em vez de encolher até desaparecer */
-@media (max-width: 1050px) { #topSearch { flex: 1 1 280px; min-width: 0; max-width: none; } #topSearch input { min-width: 140px; } }
+@media (max-width: 1050px) { #topSearch { max-width: none; } }
+.topbar { flex-wrap: wrap; }
+#topSearch { flex: 1 1 320px; min-width: 0; }
+#topSearch input { min-width: 200px; }
 @media (max-width: 700px) { .topbar { position: static; } }
