@@ -5,11 +5,26 @@ import { metaFields, bindMetaFields, aiSuggestButton, bindAiSuggest } from '../c
 
 const SUPPORTED = /\.(pdf|docx|doc|txt|rtf|odt|html|htm|eml|msg|jpg|jpeg|png|webp|bmp)$/i;
 
+let liveDrop = null; // trata ficheiros largados na página aberta
+let pendingDrop = null; // ficheiros largados noutra página, à espera de que esta abra
+
+/** Lê já o que foi largado (os dados do arrastar deixam de existir quando o evento termina). */
+export function readDrop(dt) {
+  return { entries: [...(dt.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean), files: [...(dt.files || [])] };
+}
+/** Ficheiros ou pastas largados em qualquer ponto da aplicação: abre «Adicionar documento» e trata-os. */
+export function receiveDrop(payload) {
+  if (!payload.files.length && !payload.entries.length) return;
+  if (liveDrop && $('#drop')) { liveDrop(payload); return; }
+  pendingDrop = payload;
+  location.hash = '#/upload';
+}
+
 export default async function uploadView() {
   view.innerHTML = `
     <div class="page-head"><div><h1>Adicionar documento</h1><p>Formatos aceites: PDF, Word (DOCX, DOC), TXT, RTF, ODT, páginas web guardadas (HTML), e-mails (EML e MSG, com os anexos) e imagens digitalizadas (JPG, PNG, WEBP, BMP). Pode escolher vários ficheiros de uma só vez.</p></div></div>
     <details class="step" id="step1" open><summary><span class="stepn">1</span><span class="stept">Escolha os ficheiros</span><span class="stepinfo" id="info1"></span></summary><div class="stepbody">
-    <label class="drop" id="drop" for="pick"><strong>Arraste os ficheiros para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
+    <label class="drop" id="drop" for="pick"><strong>Arraste ficheiros ou pastas para aqui</strong><span class="btn primary" style="margin-top:10px">Escolher ficheiros no computador</span></label>
     <div id="loadSlot"></div>
     <input id="pick" type="file" multiple class="sr" accept=".pdf,.docx,.doc,.txt,.rtf,.odt,.html,.htm,.eml,.msg,.jpg,.jpeg,.png,.webp,.bmp">
     <section class="card" style="margin-top:18px" aria-labelledby="webH">
@@ -41,13 +56,8 @@ export default async function uploadView() {
     <details class="step" id="step2"><summary><span class="stepn">2</span><span class="stept">Reveja os dados sugeridos</span><span class="stepinfo" id="info2">Disponível depois de escolher os ficheiros</span></summary><div class="stepbody" id="review"><p class="muted" id="reviewNone">Depois de escolher os ficheiros, os avisos (ficheiros repetidos, textos quase iguais, leituras fracas) aparecem aqui.</p></div></details>
     <details class="step" id="step3"><summary><span class="stepn">3</span><span class="stept">Guarde na biblioteca</span><span class="stepinfo" id="info3">Disponível depois de escolher os ficheiros</span></summary><div class="stepbody"><div id="queue"></div></div></details>`;
   const drop = $('#drop'), pick = $('#pick');
-  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-  drop.addEventListener('drop', async (e) => {
-    const entries = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
-    if (entries.some((en) => en.isDirectory)) folderFlow(await collectEntries(entries));
-    else handleFiles([...e.dataTransfer.files]);
-  });
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.add('over')));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
   pick.onchange = () => { handleFiles([...pick.files]); pick.value = ''; };
   $('#urlForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -442,4 +452,12 @@ export default async function uploadView() {
       updateSaveBar();
     };
   }
+
+  /* ----- ficheiros e pastas largados em qualquer ponto da aplicação ----- */
+  liveDrop = async (p) => {
+    $('#step1').open = true;
+    if (p.entries.some((en) => en.isDirectory)) folderFlow(await collectEntries(p.entries));
+    else handleFiles(p.files);
+  };
+  if (pendingDrop) { const p = pendingDrop; pendingDrop = null; liveDrop(p); }
 }

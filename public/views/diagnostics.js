@@ -13,7 +13,7 @@ export default async function diagnostics({ live }) {
   view.innerHTML = `
     <div class="page-head"><div><h1>Diagnóstico</h1><p>Estado da aplicação e erros recentes. Se precisar de ajuda, copie este relatório e envie-o a quem o apoia. Não inclui o conteúdo dos seus documentos.</p></div>
       <div class="actions"><button class="btn primary" id="dgCopy">Copiar relatório</button><a class="btn" href="#/manutencao">Voltar à manutenção</a></div></div>
-    <div class="maint"><section class="card"><h2>Estado</h2><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="maint one"><section class="card"><h2>Estado</h2><dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         <div class="actions" style="margin-top:14px"><button class="btn" id="dgOpt">Otimizar a base de dados</button><button class="btn" id="dgVac">Otimizar e recuperar espaço</button></div>
         <p class="hint">A otimização corre sozinha uma vez por semana. “Recuperar espaço” demora mais e não deve ser feita durante um OCR.</p></section>
       <section class="card"><h2>Registo recente</h2>${d.logs.length ? `<ul class="logs">${d.logs.map((l) => `<li class="${esc(l.level)}"><time>${esc(fmtDateTime(l.at))}</time> <b>${esc(l.level)}</b> ${esc(l.msg.slice(0, 400))}</li>`).join('')}</ul>` : '<p class="muted">Sem avisos nem erros. Tudo bem.</p>'}</section></div>`;

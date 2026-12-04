@@ -6,7 +6,7 @@ import { initPalette } from './palette.js';
 import dashboard from './views/dashboard.js';
 import library from './views/library.js';
 import searchView from './views/search.js';
-import uploadView from './views/upload.js';
+import uploadView, { readDrop, receiveDrop } from './views/upload.js';
 import docView from './views/doc.js';
 import organizeView from './views/organize.js';
 import collections from './views/collections.js';
@@ -31,6 +31,29 @@ import { startTutorial } from './tutorial.js';
 import { updateInfo } from './updatecheck.js';
 
 initA11y();
+
+/* Arrastar ficheiros ou pastas para qualquer ponto da janela: aparece um aviso e, ao largar, abre-se «Adicionar documento». */
+{
+  const veil = document.createElement('div');
+  veil.className = 'dropveil';
+  veil.setAttribute('aria-hidden', 'true');
+  veil.innerHTML = '<div class="dropveil-box"><strong>Largue aqui para adicionar</strong><span>Ficheiros ou pastas inteiras</span></div>';
+  document.body.append(veil);
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  const hide = () => { depth = 0; veil.classList.remove('on'); };
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; veil.classList.add('on'); });
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) veil.classList.remove('on'); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); // sem isto a janela abriria o ficheiro em vez de o adicionar
+    const payload = readDrop(e.dataTransfer);
+    hide();
+    receiveDrop(payload);
+  });
+  window.addEventListener('blur', hide);
+}
 
 const routes = [
   [/^\/?$/, dashboard, '/'],

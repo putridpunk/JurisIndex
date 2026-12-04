@@ -3,6 +3,23 @@ import { $, $$, api, jsonOpts, toast, sleep, getSettings } from './core.js';
 
 const SKIP_LABEL = 'Já sei como a app funciona';
 
+// Pré-visualização (desenhada, não é um documento real) do que aparece depois de escolher um ficheiro: a página real
+// ainda está vazia nesta altura do tutorial.
+const PREVIEW_REVIEW = `<div class="tut-exemplo" aria-hidden="true">
+  <span class="tut-exemplo-tag">Exemplo do que vai ver</span>
+  <div class="tp-steps"><span class="tp-step done"><i>1</i>Escolha os ficheiros</span><span class="tp-step now"><i>2</i>Reveja os dados</span><span class="tp-step"><i>3</i>Guarde</span></div>
+  <div class="tp-card">
+    <div class="tp-head"><span class="extbadge pdf">PDF</span><b>acordao-exemplo.pdf</b><span class="tp-muted">2 páginas</span></div>
+    <div class="tp-grid">
+      <div><small>Título</small><div class="tp-field">Acórdão do Supremo Tribunal de Justiça<em>Sugerido — confirme</em></div></div>
+      <div><small>Data</small><div class="tp-field">14 mar. 2021<em>Sugerido — confirme</em></div></div>
+      <div><small>Palavras-chave</small><div class="tp-field"><span class="tp-chip">responsabilidade civil</span><span class="tp-chip">nexo de causalidade</span></div></div>
+    </div>
+    <div class="tp-actions"><span class="btn sm">Alterar detalhes</span><span class="btn sm">Retirar</span></div>
+  </div>
+  <div class="tp-save"><span class="btn primary">Guardar documento</span></div>
+</div>`;
+
 // Cada passo pode mudar de página (route), realçar uma zona (target) e precisar de pelo menos um documento (needsDoc).
 const STEPS = [
   { route: '#/', title: 'Bem-vindo ao JurisIndex',
@@ -18,7 +35,7 @@ const STEPS = [
   { route: '#/upload', target: '#drop', title: 'Adicionar documentos',
     text: `<p>Para guardar um documento, <b>arraste o ficheiro para esta zona</b> ou carregue em «Escolher ficheiros no computador».</p>
       <p>Aceita PDF, Word, texto, e-mails, imagens digitalizadas e outros. Pode escolher <b>vários de uma só vez</b>, importar uma <b>pasta inteira</b> ou guardar uma <b>página da internet</b>.</p>` },
-  { route: '#/upload', target: '.steps', title: 'Rever e guardar',
+  { route: '#/upload', target: '#step2', title: 'Rever e guardar', preview: PREVIEW_REVIEW,
     text: `<p>Depois de escolher um ficheiro, a aplicação lê-o e <b>sugere</b> o título, o autor, a data e as palavras-chave.</p>
       <p>Os campos com a marca <b>«Sugerido — confirme»</b> devem ser revistos. Quando estiver tudo certo, carregue no botão grande <b>«Guardar documento»</b>, no fundo da página.</p>
       <p>Se o PDF for uma digitalização (fotografia de páginas), a aplicação oferece-se para <b>ler o texto</b> (OCR), para que o documento possa ser pesquisado.</p>` },
@@ -101,7 +118,8 @@ async function showStep(i) {
   $('#tutBar', card).value = index + 1;
   $('#tutBar', card).max = steps.length;
   $('#tutTitle', card).textContent = s.title;
-  $('#tutText', card).innerHTML = s.text;
+  $('#tutText', card).innerHTML = s.text + (s.preview || '');
+  card.classList.toggle('has-preview', !!s.preview);
   $('#tutPrev', card).disabled = index === 0;
   $('#tutNext', card).textContent = last ? 'Concluir' : 'Seguinte';
   clearHighlight();

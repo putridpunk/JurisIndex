@@ -13,6 +13,10 @@ Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
 - **Avisa quando há uma versão nova.** Se ativar «Permitir a verificação de novas versões» em «Manutenção», a aplicação verifica ao abrir e mostra o aviso no painel inicial, com o botão «Descarregar e instalar». Continua desligado por omissão.
 - **Manutenção mais arrumada.** As caixas encaixam-se sem buracos e os botões já não saem das caixas, mesmo em janelas estreitas.
 - **Mais fácil de ler.** As perguntas frequentes têm um aspeto mais calmo, e os botões «Ajuda e tutorial» e «Acessibilidade e leitura» ficaram maiores e juntos no fundo do menu.
+- **Arrastar e largar em qualquer sítio.** Pode arrastar ficheiros ou pastas inteiras para qualquer página da janela: aparece um aviso e, ao largar, abre-se «Adicionar documento» já com eles.
+- **Acessibilidade mais prática.** Clicar fora da caixa guarda e fecha-a; mudar de cores faz uma onda a partir do botão que carregou; as escolhas ficam guardadas na própria biblioteca e mantêm-se sempre que fechar e voltar a abrir a aplicação.
+- **Tutorial com exemplo.** O passo «Rever e guardar» mostra agora um desenho do que vai ver depois de escolher um ficheiro.
+- **Mais animações e ecrãs mais arrumados.** Pequenos movimentos ao carregar nos botões, ao abrir os passos e ao mostrar avisos (desligam-se com «Reduzir animações»), e correções de espaçamento no mapa de citações, na preparação de audiência e no diagnóstico.
 - **Correção na pesquisa de palavras-chave.** O filtro da página «Palavras-chave e categorias» não escondia nada e agora funciona, sem distinguir acentos nem maiúsculas.
 
 Quem já tem a 1.1.x só precisa de executar o novo instalador por cima: a biblioteca mantém-se. A 1.1.2 trouxe a leitura de digitalizações (OCR) muito mais rápida, o progresso página a página e a importação mais rápida.

@@ -480,7 +480,7 @@ test('interface: na biblioteca, j e k movem o cursor, x seleciona e Shift + cliq
   const page = await ctx.newPage();
   await page.goto(`${base}/#/library?q=${encodeURIComponent('atalhos')}`);
   // um teste anterior desligou os atalhos de uma tecla: voltar a ligá-los
-  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); });
+  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); return fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a11y: p }) }); });
   await page.reload();
   await page.waitForSelector('tbody tr[data-id]');
   await page.locator('#view').focus();
@@ -564,7 +564,7 @@ test('interface: calendário de prazos mostra o mês, assinala feriados e cria u
 test('interface: nos excertos e nas cláusulas, j e k movem o cursor e as teclas abrem as ações', { skip, timeout: 60000 }, async () => {
   const page = await ctx.newPage();
   await page.goto(`${base}/#/clausulas`);
-  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); });
+  await page.evaluate(() => { const k = 'jurisindex.a11y'; const p = JSON.parse(localStorage.getItem(k) || '{}'); p.keys = 'on'; localStorage.setItem(k, JSON.stringify(p)); return fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a11y: p }) }); });
   await page.reload();
   await page.waitForSelector('article.clause');
   await page.locator('#view').focus();
@@ -986,5 +986,36 @@ test('interface: a manutenção não tem botões fora das caixas e o painel avis
     assert.deepEqual(fora, [], `botões fora da caixa a ${largura}px`);
   }
   await fetch(base + '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ onlineUpdates: false }) });
+  await page.close();
+});
+
+test('interface: acessibilidade fecha ao clicar fora, guarda na biblioteca e largar um ficheiro em qualquer página abre «Adicionar»', { skip, timeout: 90000 }, async () => {
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/`);
+  await page.waitForSelector('#a11yTop');
+  await page.click('#a11yTop');
+  await page.waitForSelector('#dlg[open]');
+  await page.click('label.opt:has-text("Papel creme")');
+  await page.waitForTimeout(900); // a onda de cores demora um instante
+  await page.mouse.click(5, 5); // fora da caixa
+  await page.waitForFunction(() => !document.querySelector('#dlg').open, null, { timeout: 5000 });
+  await page.waitForTimeout(600);
+  const guardado = await (await fetch(base + '/api/settings')).json();
+  assert.equal(guardado.a11y?.theme, 'sepia', 'a escolha ficou guardada na biblioteca');
+  // sem armazenamento local, a escolha volta da biblioteca
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'sepia', null, { timeout: 5000 });
+  // largar um ficheiro noutra página
+  await page.goto(`${base}/#/library`);
+  await page.waitForSelector('#view');
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['Texto sobre arrendamento urbano.'], 'largado.txt', { type: 'text/plain' }));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForSelector('[data-basics]', { timeout: 15000 });
+  assert.equal(await page.evaluate(() => location.hash), '#/upload');
+  await fetch(base + '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a11y: { theme: 'light' } }) });
   await page.close();
 });

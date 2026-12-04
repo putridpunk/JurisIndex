@@ -1,5 +1,5 @@
 /* Acessibilidade: tamanho do texto, tipos de letra (incl. dislexia), temas, espaçamento e leitura em voz alta. */
-import { $, $$, dialog, toast } from './core.js';
+import { $, $$, dialog, toast, closeAnimated, getSettings } from './core.js';
 
 const KEY = 'jurisindex.a11y';
 export const DEFAULTS = { scale: 1, font: 'default', theme: 'light', lh: 'normal', ls: 'normal', ws: 'normal', width: 'wide', tap: 'normal', links: 'default', focus: 'default', motion: 'default', keys: 'on', rate: 1 };
@@ -17,6 +17,19 @@ window.addEventListener('storage', (e) => {
   if (e.key !== KEY || !e.newValue) return;
   try { applyPrefs(JSON.parse(e.newValue), { persist: false }); } catch { /* valor inválido */ }
 });
+
+/** Guarda também na biblioteca: assim as escolhas mantêm-se mesmo que a janela perca os dados do seu armazenamento local. */
+let saveTimer = 0;
+function saveRemote() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushRemote, 250);
+}
+function flushRemote() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ a11y: prefs }), keepalive: true }).catch(() => {});
+}
+window.addEventListener('pagehide', () => { if (saveTimer) flushRemote(); });
 
 export function loadPrefs() {
   let stored = null;
@@ -37,11 +50,30 @@ export function applyPrefs(p = prefs, { persist = true } = {}) {
     const neutral = k === 'width' ? v === 'wide' : k === 'lh' || k === 'ls' || k === 'ws' ? v === 'normal' : NEUTRAL.has(v);
     neutral ? root.removeAttribute(`data-${attr}`) : root.setAttribute(`data-${attr}`, v);
   }
-  if (persist) { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* armazenamento indisponível */ } }
+  if (persist) {
+    try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* armazenamento indisponível */ }
+    saveRemote();
+  }
   window.dispatchEvent(new CustomEvent('a11y-change'));
 }
 export const getPrefs = () => ({ ...prefs });
-export const setPref = (patch) => applyPrefs({ ...prefs, ...patch });
+/* Mudar de cores: uma onda circular parte do sítio onde se carregou e cobre a página. */
+let origin = { x: innerWidth / 2, y: 0 };
+document.addEventListener('pointerdown', (e) => { origin = { x: e.clientX, y: e.clientY }; }, true);
+function withWave(change) {
+  const root = document.documentElement;
+  if (!document.startViewTransition || root.dataset.motion === 'reduce' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return change();
+  const { x, y } = origin;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.classList.add('theming');
+  const t = document.startViewTransition(change);
+  t.ready.then(() => root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] }, { duration: 700, easing: 'cubic-bezier(.25,.8,.25,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+  t.finished.finally(() => root.classList.remove('theming'));
+}
+export const setPref = (patch) => {
+  if ('theme' in patch && patch.theme !== prefs.theme) withWave(() => applyPrefs({ ...prefs, ...patch }));
+  else applyPrefs({ ...prefs, ...patch });
+};
 
 /** Parâmetros que fazem a pré-visualização (documentos Word, texto, etc.) respeitar as mesmas preferências. */
 export function a11yQuery() {
@@ -111,8 +143,22 @@ export async function openA11yDialog() {
 
   const d = $('#dlg');
   d.classList.add('wide');
+  // clicar fora da caixa guarda (as alterações já estão aplicadas) e fecha-a
+  let downOutside = false;
+  const outside = (e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  const onDown = (e) => { downOutside = outside(e); };
+  const onClick = (e) => {
+    if (!downOutside || !outside(e)) return;
+    flushRemote();
+    toast('Preferências guardadas.');
+    closeAnimated(d, 'cancel');
+  };
+  d.addEventListener('pointerdown', onDown);
+  d.addEventListener('click', onClick);
   const done = dialog({ title: 'Acessibilidade e leitura', ok: '', cancel: 'Fechar', fields, onOpen: bind });
   await done;
+  d.removeEventListener('pointerdown', onDown);
+  d.removeEventListener('click', onClick);
   d.classList.remove('wide');
   stopSpeaking();
 }
@@ -143,7 +189,15 @@ function bind(d) {
 }
 
 export function initA11y() {
-  applyPrefs(loadPrefs());
+  const hadLocal = !!localStorage.getItem(KEY);
+  applyPrefs(loadPrefs(), { persist: false });
+  // a cópia guardada na biblioteca prevalece (sobrevive a tudo); se ainda não existir, envia-se a local
+  getSettings().then((s) => {
+    if (s.a11y && Object.keys(s.a11y).length) {
+      applyPrefs(s.a11y, { persist: false });
+      try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* sem armazenamento local */ }
+    } else if (hadLocal) saveRemote();
+  }).catch(() => {});
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.altKey && (e.key === '+' || e.key === '=' || e.key === '-')) {
       e.preventDefault();

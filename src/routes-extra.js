@@ -82,10 +82,16 @@ export function mountExtra(app, c) {
   /* ---------- definições e consulta online opcional ---------- */
   app.get('/api/settings', (req, res) =>
     res.json({ onlineLookup: flag('onlineLookup'), onlineUpdates: flag('onlineUpdates'), aiEnabled: flag('aiEnabled'), aiModel: store.getSetting('aiModel') || '', aiUrl: store.getSetting('aiUrl') || '', aiEmbedModel: store.getSetting('aiEmbedModel') || '',
-      autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', checklistHidden: flag('checklistHidden'), unreadSnoozedAt: store.getSetting('unreadSnoozedAt') || '', tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
+      autoIntegrity: store.getSetting('autoIntegrityOff') !== '1', checklistHidden: flag('checklistHidden'), unreadSnoozedAt: store.getSetting('unreadSnoozedAt') || '', tagColors: JSON.parse(store.getSetting('tagColors') || '{}'), tutorialDone: flag('tutorialDone'), a11y: (() => { try { return JSON.parse(store.getSetting('a11y') || 'null') || null; } catch { return null; } })(), ocrLangs: getOcrLangs(), ocrLangsAvailable: availableLangs(), autoExit: process.env.JURIS_AUTOEXIT === '1', installed: process.env.JURIS_INSTALLED === '1' }));
   app.put('/api/settings', (req, res) => {
     if ('onlineLookup' in req.body) store.setSetting('onlineLookup', req.body.onlineLookup ? '1' : '0');
     if ('tutorialDone' in req.body) store.setSetting('tutorialDone', req.body.tutorialDone ? '1' : '0');
+    // preferências de acessibilidade: ficam na biblioteca, por isso sobrevivem ao fecho da aplicação e a mudanças de endereço
+    if ('a11y' in req.body && req.body.a11y && typeof req.body.a11y === 'object' && !Array.isArray(req.body.a11y)) {
+      const clean = {};
+      for (const [k, v] of Object.entries(req.body.a11y).slice(0, 30)) if (/^[a-z]{1,12}$/i.test(k) && (typeof v === 'number' || (typeof v === 'string' && v.length <= 20))) clean[k] = v;
+      store.setSetting('a11y', JSON.stringify(clean));
+    }
     if ('onlineUpdates' in req.body) store.setSetting('onlineUpdates', req.body.onlineUpdates ? '1' : '0');
     if ('checklistHidden' in req.body) store.setSetting('checklistHidden', req.body.checklistHidden ? '1' : '0');
     if ('unreadSnooze' in req.body) store.setSetting('unreadSnoozedAt', req.body.unreadSnooze ? new Date().toISOString() : '');
