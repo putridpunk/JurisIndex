@@ -763,3 +763,15 @@ dialog.up-dialog .up-dialog-body { margin: 12px 0 18px; }
 .sidebar nav a[data-nav='/ajuda']:hover { background: rgba(232,217,181,.28); }
 .sidebar nav a[data-nav='/ajuda'].active { background: #e8d9b5; color: #22324d; border-color: #e8d9b5; }
 .sidebar nav a[data-nav='/ajuda'].active::before { background: #22324d; color: #e8d9b5; }
+
+/* «Acessibilidade e leitura»: botão grande, igual ao de «Ajuda e tutorial» */
+.side-foot .sidebtn#a11yBtn { display: flex; align-items: center; justify-content: center; min-height: 56px; margin: 0 0 12px; font-size: 1.1rem; font-weight: 700; color: var(--on-dark); background: rgba(232,217,181,.16); border: 1px solid rgba(232,217,181,.5); }
+.side-foot .sidebtn#a11yBtn::before { content: ''; flex: none; width: 26px; height: 26px; margin-right: 10px; border-radius: 50%; background: #e8d9b5 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2322324d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='1.6'/%3E%3Cpath d='M5 8.5l7 1.5 7-1.5M12 10v5m-3.5 5l3.5-5 3.5 5'/%3E%3C/svg%3E") center / 18px 18px no-repeat; }
+.side-foot .sidebtn#a11yBtn:hover { background: rgba(232,217,181,.28); }
+.side-foot .sidebtn#a11yBtn { width: calc(100% + 20px); margin-left: -10px; padding: 8px 12px; white-space: normal; text-align: left; font-size: 1.05rem; line-height: 1.25; }
+
+/* os dois botões do fundo do menu ficam juntos e mais compactos */
+.sidebar nav a[data-nav='/ajuda'] { min-height: 48px; margin-top: 8px; }
+.side-foot { margin-top: 6px; }
+.side-foot .sidebtn#a11yBtn { min-height: 48px; margin-bottom: 10px; }
+.sidebar nav + .side-foot { margin-top: -18px; }
