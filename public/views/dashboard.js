@@ -1,13 +1,12 @@
 import { view, $, esc, qs, plural, api, loading, getFacets, fmtDate, fmtTs, fmtDateTime, go, remember, getSettings, jsonOpts, refresh, toast } from '../core.js';
 import { docList, newsLink } from '../components.js';
+import { updateInfo, installUpdate } from '../updatecheck.js';
 
 const DAY = 864e5;
 
 export default async function dashboard({ live }) {
   loading();
   const [s, f, hist, due, set] = await Promise.all([api('/stats'), getFacets(true), api('/history'), api('/deadlines/due').catch(() => []), getSettings().catch(() => ({}))]);
-  let upd = null;
-  if (set.onlineUpdates && !sessionStorage.getItem('jx.updchk')) { sessionStorage.setItem('jx.updchk', '1'); upd = await api('/update/check').catch(() => null); }
   if (!live()) return;
   const dipList = (list) => list.slice(0, 3).map((x) => `<a href="#/doc/${x.docId}">${esc(x.label)}</a> (${plural(x.docs, 'documento', 'documentos')}${x.status === 'revogado' ? '' : ', confirmado a ' + esc(fmtDate(x.checkedAt.slice(0, 10)))})`).join('; ') + (list.length > 3 ? '…' : '.');
   const toReview =(f.tags.find((t) => t.value.toLowerCase() === 'por rever') || {}).n || 0;
@@ -16,7 +15,6 @@ export default async function dashboard({ live }) {
   const notices = [
     integ?.problems ? `<div class="notice err"><b>A última verificação da biblioteca (${esc(fmtDateTime(integ.at))}) encontrou ${plural(integ.problems, 'problema', 'problemas')}.</b> Pode ser um ficheiro em falta ou um índice desatualizado. <a class="btn sm" href="#/manutencao">Ver e reparar</a></div>` : '',
     due.length ? `<div class="notice ${due.some((x) => x.overdue) ? 'err' : 'warn'}"><b>${plural(due.length, 'prazo a precisar de atenção', 'prazos a precisar de atenção')}:</b> ${due.slice(0, 3).map((x) => `${esc(x.title)} (${x.overdue ? 'terminou a ' : x.today ? 'termina hoje, ' : 'até '}${esc(fmtDate(x.date))})`).join('; ')}${due.length > 3 ? '…' : ''} <a class="btn sm" href="#/prazos">Ver prazos</a></div>` : '',
-    upd?.newer ? `<div class="notice info">Está disponível a versão <b>${esc(upd.latest)}</b> do JurisIndex. ${upd.pageUrl ? `<a href="${esc(upd.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a>` : ''}</div>` : '',
     s.total && backupOld ? `<div class="notice warn"><b>${s.lastBackup ? 'A última cópia de segurança tem mais de 30 dias.' : 'Ainda não fez nenhuma cópia de segurança.'}</b> Uma cópia protege a sua biblioteca se o computador avariar. <a class="btn sm" href="#/manutencao">Fazer cópia agora</a></div>` : '',
     toReview ? `<div class="notice info">Tem ${plural(toReview, 'documento', 'documentos')} marcados “Por rever”. <a class="btn sm" href="#/rever">Rever um a um</a></div>` : '',
     s.diplomaAlerts?.revoked.length ? `<div class="notice err"><b>${plural(s.diplomaAlerts.revoked.length, 'diploma que registou como revogado ainda é citado', 'diplomas que registou como revogados ainda são citados')} na biblioteca:</b> ${dipList(s.diplomaAlerts.revoked)} Confirme se os documentos não estão desatualizados.</div>` : '',
@@ -51,6 +49,7 @@ export default async function dashboard({ live }) {
         ${hist.length ? `<span class="muted">Pesquisas recentes:</span> <span class="chips">${hist.slice(0, 5).map((h) => `<a class="chip" href="#/search?${qs({ q: h })}">${esc(h)}</a>`).join('')}</span>` : ''}
       </div>
     </section>
+    <div id="updSlot"></div>
     ${notices}
     ${checklist}
     ${s.total ? '' : `<div class="card empty"><h2>A biblioteca está vazia</h2><p>Comece por adicionar o primeiro documento: o JurisIndex lê o texto e sugere os dados da ficha.</p><a class="btn primary lg" href="#/upload">Adicionar documento</a></div>`}
@@ -71,5 +70,13 @@ export default async function dashboard({ live }) {
   if (hide) hide.onclick = async () => { try { await api('/settings', jsonOpts('PUT', { checklistHidden: true })); await getSettings(true); toast('Lista escondida. Pode voltar a mostrá-la em «Ajuda e tutorial».'); refresh(); } catch (e) { toast(e.message, true); } };
   const snooze = $('#unreadSnooze');
   if (snooze) snooze.onclick = async () => { try { await api('/settings', jsonOpts('PUT', { unreadSnooze: true })); await getSettings(true); toast('Está bem: lembro-o daqui a uma semana.'); refresh(); } catch (e) { toast(e.message, true); } };
+  // aviso de versão nova: a verificação corre ao abrir a aplicação e não atrasa o painel
+  updateInfo().then((u) => {
+    const slot = $('#updSlot');
+    if (!live() || !slot || !u?.newer) return;
+    slot.innerHTML = `<div class="notice info"><b>Está disponível a versão ${esc(u.latest)} do JurisIndex</b> (tem a ${esc(u.current)}). ${u.pageUrl ? `<a href="${esc(u.pageUrl)}" target="_blank" rel="noopener">Ver novidades</a> ` : ''}${set.installed && u.installerSha256 ? '<button class="btn sm primary" type="button" id="updNow">Descarregar e instalar</button>' : ''}</div>`;
+    const b = $('#updNow');
+    if (b) b.onclick = () => installUpdate(u, b);
+  });
   $('#heroForm').onsubmit = (e) => { e.preventDefault(); const q = $('#heroQ').value.trim(); remember(q); go('/search', { q }); };
 }

@@ -262,14 +262,19 @@ dialog .field { margin-bottom: 18px; }
 .list .rowitem .grow:hover .t { text-decoration: underline; }
 .subh { font: 600 .95rem var(--sans); color: var(--ink-2); margin: 16px 0 8px; }
 .pagelink { font-weight: 600; margin-right: 6px; }
-.maint { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 22px; align-items: start; }
+/* manutenção: as caixas encaixam-se umas nas outras em colunas, sem buracos entre caixas de alturas diferentes */
+.maint { column-width: 400px; column-gap: 22px; }
+.maint > .card { display: inline-block; width: 100%; break-inside: avoid; margin: 0 0 22px; min-width: 0; box-sizing: border-box; }
+.maint .btn { max-width: 100%; white-space: normal; text-align: center; }
+.maint .btn.lg { padding-left: 18px; padding-right: 18px; }
+.maint .actions { min-width: 0; }
 .maint h2 { margin-bottom: 10px; }
 .maint p { margin: 0 0 12px; }
 .activity { margin: 8px 0 0; padding-left: 18px; font-size: .9rem; overflow-wrap: anywhere; }
 progress { accent-color: var(--navy); }
 .viewer .notice { margin: 12px; }
 .related .card textarea { width: 100%; min-height: 110px; }
-@media (max-width: 1050px) { .maint { grid-template-columns: 1fr; } }
+@media (max-width: 1050px) { .maint { column-width: auto; column-count: 1; } }
 
 
 /* ================= Acessibilidade: fontes, temas e preferências ================= */

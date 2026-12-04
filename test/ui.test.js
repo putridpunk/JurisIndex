@@ -968,3 +968,23 @@ test('interface: o filtro das palavras-chave esconde as que não coincidem (sem 
   assert.equal(await page.locator('#quitBtn').count(), 0);
   await page.close();
 });
+
+test('interface: a manutenção não tem botões fora das caixas e o painel avisa de uma versão nova ao abrir', { skip, timeout: 60000 }, async () => {
+  const page = await ctx.newPage();
+  await page.route('**/api/update/check', (r) => r.fulfill({ json: { current: '1.1.2', latest: '9.9.9', newer: true, pageUrl: 'https://example.com/notas', installerSha256: '' } }));
+  await fetch(base + '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ onlineUpdates: true }) });
+  await page.goto(`${base}/#/`);
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page.waitForSelector('#updSlot .notice', { timeout: 10000 });
+  assert.match(await page.textContent('#updSlot'), /9\.9\.9/);
+  await page.evaluate(() => { location.hash = '#/manutencao'; });
+  await page.waitForSelector('.maint');
+  for (const largura of [1280, 700]) {
+    await page.setViewportSize({ width: largura, height: 900 });
+    const fora = await page.evaluate(() => [...document.querySelectorAll('.maint .btn')].filter((b) => b.getBoundingClientRect().right > b.closest('.card').getBoundingClientRect().right + 1).map((b) => b.textContent.trim()));
+    assert.deepEqual(fora, [], `botões fora da caixa a ${largura}px`);
+  }
+  await fetch(base + '/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ onlineUpdates: false }) });
+  await page.close();
+});

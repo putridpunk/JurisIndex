@@ -28,6 +28,7 @@ import decisions from './views/decisions.js';
 import audiencia from './views/audiencia.js';
 import processo from './views/processo.js';
 import { startTutorial } from './tutorial.js';
+import { updateInfo } from './updatecheck.js';
 
 initA11y();
 
@@ -144,6 +145,7 @@ setInterval(() => fetch('/api/ping').catch(() => {}), 20_000);
 getSettings().then((s) => {
   // na primeira utilização o tutorial abre sozinho (pode ser saltado e repetido em «Ajuda e tutorial»)
   if (!s.tutorialDone) startTutorial(0);
+  updateInfo(); // se a verificação de versões estiver ligada, pergunta logo ao abrir
 }).catch(() => {});
 
 // as definições (por exemplo, as cores das etiquetas) carregam-se antes de desenhar a primeira página

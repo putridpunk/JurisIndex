@@ -1,3 +1,4 @@
+import { forgetUpdate } from '../updatecheck.js';
 import { view, $, $$, esc, plural, api, jsonOpts, confirmDlg, toast, refresh, download, sleep, fmtDateTime, fmtSize, getSettings, TAG_COLORS, tagKey } from '../core.js';
 
 export default async function maintenance({ live }) {
@@ -101,7 +102,7 @@ export default async function maintenance({ live }) {
 
       <section class="card"><h2>Novas versões e ligações oficiais (opcional)</h2>
         <p>Se ativar, a aplicação pode perguntar ao GitHub se existe uma versão mais recente do JurisIndex. Só é enviado o pedido, nunca dados seus. Está desligado por omissão.</p>
-        <label class="check"><input type="checkbox" id="onlineUpdates" ${settings.onlineUpdates ? 'checked' : ''}> Permitir a verificação de novas versões</label>
+        <label class="check"><input type="checkbox" id="onlineUpdates" ${settings.onlineUpdates ? 'checked' : ''}> Permitir a verificação de novas versões (verifica ao abrir a aplicação e avisa no painel inicial)</label>
         <div class="actions" style="margin-top:8px"><button class="btn" id="bUpd" ${settings.onlineUpdates ? '' : 'disabled'}>Procurar atualização</button></div><div id="updOut" aria-live="polite" style="margin-top:10px"></div>
         <p class="hint" style="margin-top:14px">Nos documentos, os diplomas citados têm ligações para o Diário da República e para o EUR-Lex. A aplicação <b>não</b> verifica sozinha se um diploma foi revogado: confirme sempre no site oficial.</p></section>
 
@@ -260,7 +261,7 @@ export default async function maintenance({ live }) {
       } else out.innerHTML = `<div class="notice err">${esc(r.error || 'Não foi possível ligar ao Ollama. Confirme que está instalado e aberto.')}</div>`;
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
   };
-  $('#onlineUpdates').onchange = (e) => run(() => api('/settings', jsonOpts('PUT', { onlineUpdates: e.target.checked })), e.target.checked ? 'Verificação de versões ativada.' : 'Verificação de versões desativada.');
+  $('#onlineUpdates').onchange = (e) => run(async () => { await api('/settings', jsonOpts('PUT', { onlineUpdates: e.target.checked })); await getSettings(true); forgetUpdate(); }, e.target.checked ? 'Verificação de versões ativada.' : 'Verificação de versões desativada.');
   $('#bUpd').onclick = async () => {
     const out = $('#updOut');
     out.innerHTML = '<span class="spin"></span> A procurar…';
