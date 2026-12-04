@@ -775,3 +775,19 @@ dialog.up-dialog .up-dialog-body { margin: 12px 0 18px; }
 .side-foot { margin-top: 6px; }
 .side-foot .sidebtn#a11yBtn { min-height: 48px; margin-bottom: 10px; }
 .sidebar nav + .side-foot { margin-top: -18px; }
+
+/* biblioteca: a coluna dos resultados encolhe em vez de alargar a página (a tabela rola dentro da sua caixa) */
+.lib > * { min-width: 0; }
+@media (min-width: 1051px) { .lib { grid-template-columns: 250px minmax(0, 1fr); } }
+/* linhas com vários botões (coleções, etc.): os botões passam para a linha de baixo em vez de saírem da caixa */
+.list .rowitem { flex-wrap: wrap; }
+.list .rowitem .grow { flex: 1 1 220px; }
+
+/* ficha do documento: mais largura para o visualizador de PDF e barra de ferramentas mais compacta */
+.docgrid > * { min-width: 0; }
+@media (min-width: 1051px) { .docgrid { grid-template-columns: minmax(0, 1.7fr) minmax(320px, .72fr); gap: 22px; } }
+.pdfv-bar { gap: 5px 6px; padding: 6px 8px; }
+.pdfv-bar .btn { padding: 3px 9px; min-height: 34px; }
+.docgrid .btn { max-width: 100%; white-space: normal; text-align: left; }
+/* caixas seguidas na mesma página (prazos, cláusulas…) não ficam coladas umas às outras */
+#view > .card + .card, #view > section + .card, #view > .card + section.card { margin-top: 16px; }

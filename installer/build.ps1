@@ -29,6 +29,17 @@ Pop-Location
 # poda: usamos os dados de OCR "best_int"; a versão normal duplicaria o tamanho
 Get-ChildItem "$stage\app\node_modules\@tesseract.js-data\*\4.0.0" -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 
+# poda do que só serve para programar e nunca é lido na aplicação instalada (o instalador fica mais pequeno e a instalação mais rápida)
+$nm = "$stage\app\node_modules"
+Get-ChildItem $nm -Recurse -Include *.map, *.d.ts, *.d.mts, *.d.cts -File -ErrorAction SilentlyContinue | Remove-Item -Force
+Remove-Item "$nm\@types" -Recurse -Force -ErrorAction SilentlyContinue
+# o OCR usa sempre o motor LSTM (createWorker com o modo 1): as variantes do motor antigo nunca são carregadas
+Get-ChildItem "$nm\tesseract.js-core" -Filter 'tesseract-core*' -File | Where-Object { $_.Name -notlike '*-lstm*' } | Remove-Item -Force
+# o docx traz cada módulo em quatro formatos; o servidor só carrega o ESM («.mjs») e o CommonJS («.cjs»)
+Get-ChildItem "$nm\docx\dist" -File | Where-Object { $_.Name -like '*.iife.js' -or $_.Name -like '*.umd.cjs' } | Remove-Item -Force
+# o pdf-lib usa a pasta «cjs» (a pasta «dist» é a versão para navegadores)
+Remove-Item "$nm\pdf-lib\dist" -Recurse -Force -ErrorAction SilentlyContinue
+
 # idiomas de OCR opcionais (francês e espanhol): ficam fora do pacote principal e são componentes do instalador
 foreach ($l in 'fra', 'spa') {
   $src = "$stage\app\node_modules\@tesseract.js-data\$l"
@@ -46,6 +57,8 @@ Copy-Item "$electron\*" $stage -Recurse -Force
 Move-Item "$stage\electron.exe" "$stage\JurisIndex.exe" -Force
 # idiomas da interface do Chromium: só o português e o inglês (o resto pesa dezenas de MB)
 Get-ChildItem "$stage\locales" -Filter *.pak | Where-Object { $_.Name -notin 'pt-PT.pak', 'pt-BR.pak', 'en-US.pak' } | Remove-Item -Force
+# o compilador de sombreadores do WebGPU (25 MB): a aplicação não usa WebGPU
+Remove-Item "$stage\dxcompiler.dll", "$stage\dxil.dll" -Force -ErrorAction SilentlyContinue
 
 # Teste rápido: a aplicação empacotada tem de conseguir carregar-se (apanha dependências em falta).
 Write-Host "A verificar que a aplicação empacotada arranca..."

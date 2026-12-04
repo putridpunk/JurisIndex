@@ -24,7 +24,7 @@ UninstallDisplayIcon={app}\JurisIndex.ico
 UninstallDisplayName={#AppName}
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Instalador do {#AppName}
-Compression=lzma2/normal
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ; instala só para o utilizador atual (sem pedir palavra-passe de administrador), a menos que se escolha o contrário
