@@ -115,8 +115,7 @@ export default async function maintenance({ live }) {
         <div class="actions"><button class="btn" id="bReextract">${jobs.reextract.running ? `A reanalisar… ${jobs.reextract.done} de ${jobs.reextract.total}` : 'Reanalisar PDF'}</button></div>
         <p style="margin-top:18px"><b>Reconstruir o índice das fichas.</b> Use só se a pesquisa por título, autor ou palavras-chave parecer desatualizada.</p>
         <div class="actions"><button class="btn" id="bReindex">Reconstruir índice</button></div>
-        <p style="margin-top:18px"><a href="#/duplicados">Procurar documentos duplicados</a> · <a href="#/lixeira">Abrir a lixeira${stats.trashCount ? ` (${stats.trashCount})` : ''}</a> · <a href="#/diagnostico">Diagnóstico</a></p>
-        ${settings.installed ? `<h3 class="subh">Fechar a aplicação</h3><p class="hint">Para desinstalar o JurisIndex, a aplicação tem de estar fechada.</p><button class="btn danger" id="bQuit">Fechar o JurisIndex</button>` : ''}</section>
+        <p style="margin-top:18px"><a href="#/duplicados">Procurar documentos duplicados</a> · <a href="#/lixeira">Abrir a lixeira${stats.trashCount ? ` (${stats.trashCount})` : ''}</a> · <a href="#/diagnostico">Diagnóstico</a></p></section>
     </div>`;
 
   const run = async (fn, ok) => { try { await fn(); if (ok) toast(ok); refresh(); } catch (e) { toast(e.message, true); } };
@@ -280,8 +279,6 @@ export default async function maintenance({ live }) {
       };
     } catch (e) { out.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
   };
-  const q = $('#bQuit');
-  if (q) q.onclick = () => document.getElementById('quitBtn').click();
 
   if (jobs.reextract.running) { await sleep(2000); if (live()) refresh(); }
 }

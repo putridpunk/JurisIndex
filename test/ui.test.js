@@ -950,3 +950,21 @@ test('interface: o painel de carregamento mostra a balança, a barra e dicas que
   await page.waitForFunction(() => !document.querySelector('.loadpanel'), null, { timeout: 10000 });
   await page.close();
 });
+
+test('interface: o filtro das palavras-chave esconde as que não coincidem (sem diferenciar acentos) e o menu não tem o botão de fechar', { skip, timeout: 60000 }, async () => {
+  const f = new FormData();
+  f.append('files', new Blob(['Texto inventado sobre prescrição e responsabilidade civil.']), 'palavras.txt');
+  const u = (await (await fetch(base + '/api/uploads', { method: 'POST', body: f })).json())[0];
+  await fetch(base + '/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uploadId: u.uploadId, ...u.suggestions, title: 'Palavras para filtrar', keywords: ['Prescrição', 'Responsabilidade civil'] }) });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#/organizar`);
+  await page.waitForSelector('#flt_keyword');
+  const visiveis = () => page.evaluate(() => [...document.querySelectorAll('[data-rows=keyword] .row')].filter((r) => r.offsetParent).map((r) => r.dataset.name));
+  assert.ok((await visiveis()).length >= 2);
+  await page.fill('#flt_keyword', 'PRESCRICAO');
+  assert.deepEqual(await visiveis(), ['prescricao']);
+  await page.fill('#flt_keyword', '');
+  assert.ok((await visiveis()).length >= 2);
+  assert.equal(await page.locator('#quitBtn').count(), 0);
+  await page.close();
+});

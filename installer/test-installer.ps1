@@ -33,7 +33,7 @@ Start-Process "$dir\JurisIndex.exe" -ArgumentList "`"$dir\app`"" -WorkingDirecto
 Check (WaitFor { Ping } 40) 'a aplicação responde'
 Check (Running) 'processo JurisIndex.exe em execução'
 $s = Invoke-RestMethod 'http://127.0.0.1:38417/api/settings'
-Check ($s.installed -eq $true) 'modo instalado ativo (botão "Fechar o JurisIndex")'
+Check ($s.installed -eq $true) 'modo instalado ativo'
 $boundary = [guid]::NewGuid().ToString()
 $body = "--$boundary`r`nContent-Disposition: form-data; name=`"files`"; filename=`"teste.txt`"`r`nContent-Type: text/plain`r`n`r`nDocumento de teste sobre arrendamento urbano e renda mensal.`r`n--$boundary--`r`n"
 $up = Invoke-RestMethod 'http://127.0.0.1:38417/api/uploads' -Method Post -ContentType "multipart/form-data; boundary=$boundary" -Body $body

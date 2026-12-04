@@ -138,23 +138,12 @@ document.addEventListener('keydown', (e) => {
 $('#a11yBtn').onclick = openA11yDialog;
 $('#a11yTop').onclick = openA11yDialog;
 
-// sinal de vida: a aplicação instalada fecha-se sozinha quando a janela é fechada e não há trabalho em curso
-let alive = true;
-setInterval(() => { if (alive) fetch('/api/ping').catch(() => {}); }, 20_000);
+// sinal de vida da página (a aplicação fecha-se quando se fecha a janela)
+setInterval(() => fetch('/api/ping').catch(() => {}), 20_000);
 
-// "Fechar o JurisIndex" só existe na versão instalada (a versão de desenvolvimento fecha-se no terminal)
 getSettings().then((s) => {
   // na primeira utilização o tutorial abre sozinho (pode ser saltado e repetido em «Ajuda e tutorial»)
   if (!s.tutorialDone) startTutorial(0);
-  if (!s.installed) return;
-  const q = $('#quitBtn');
-  q.hidden = false;
-  q.onclick = async () => {
-    if (!(await confirmDlg('Fechar o JurisIndex?', 'As tarefas em curso (como a leitura OCR) serão interrompidas e retomadas da próxima vez que abrir a aplicação.', 'Fechar a aplicação', false))) return;
-    alive = false;
-    try { await api('/shutdown', jsonOpts('POST')); } catch { /* o servidor pode fechar antes de responder */ }
-    document.body.innerHTML = '<main style="max-width:560px;margin:15vh auto;padding:24px;font:1.1rem/1.6 system-ui,sans-serif;text-align:center"><h1 style="font-family:Georgia,serif">JurisIndex fechado</h1><p>A aplicação foi fechada. Já pode fechar esta janela.</p><p>Para voltar a trabalhar, abra o JurisIndex a partir do menu Iniciar ou do ambiente de trabalho.</p></main>';
-  };
 }).catch(() => {});
 
 // as definições (por exemplo, as cores das etiquetas) carregam-se antes de desenhar a primeira página

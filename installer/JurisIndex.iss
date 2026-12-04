@@ -42,8 +42,8 @@ RestartApplications=no
 Name: "pt"; MessagesFile: "compiler:Languages\Portuguese.isl"
 
 [CustomMessages]
-pt.AppRunning=O JurisIndex está aberto. Feche-o antes de continuar:%n%n• na aplicação, use o botão «Fechar o JurisIndex»;%n• ou use o atalho «Fechar o JurisIndex» no menu Iniciar.%n%nDepois, volte a executar este programa.
-pt.UninstallRunning=Não é possível desinstalar enquanto o JurisIndex estiver aberto.%n%nFeche-o primeiro:%n• na aplicação, use o botão «Fechar o JurisIndex»;%n• ou use o atalho «Fechar o JurisIndex» no menu Iniciar.%n%nDepois, volte a desinstalar.
+pt.AppRunning=O JurisIndex está aberto. Feche-o antes de continuar:%n%n• feche a janela do JurisIndex;%n• ou use o atalho «Fechar o JurisIndex» no menu Iniciar.%n%nDepois, volte a executar este programa.
+pt.UninstallRunning=Não é possível desinstalar enquanto o JurisIndex estiver aberto.%n%nFeche-o primeiro:%n• feche a janela do JurisIndex;%n• ou use o atalho «Fechar o JurisIndex» no menu Iniciar.%n%nDepois, volte a desinstalar.
 pt.UninstallConfirm=Atenção: a desinstalação apaga TUDO o que pertence ao JurisIndex, incluindo a biblioteca (todos os documentos guardados, fichas, notas e excertos).%n%nEsta ação não pode ser anulada. As cópias de segurança que guardou noutras pastas não são apagadas.%n%nSe ainda não fez uma cópia de segurança, cancele agora e faça-a na aplicação (Manutenção).%n%nQuer mesmo desinstalar e apagar tudo?
 pt.DesktopIcon=Criar um atalho no ambiente de trabalho
 pt.RunAfter=Abrir o JurisIndex

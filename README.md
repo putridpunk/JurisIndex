@@ -19,7 +19,7 @@ Funciona **só no seu computador**: os documentos não saem de lá nem vão para
 3. Siga os passos do instalador (pode deixar tudo como está). Não pede palavra-passe de administrador.
 4. No fim, a aplicação abre sozinha na sua própria janela (não precisa de navegador). Nas vezes seguintes, abra o **«JurisIndex»** no menu Iniciar.
 
-Para **fechar**, use o botão «Fechar o JurisIndex» (na barra do lado esquerdo) ou o atalho do mesmo nome no menu Iniciar. Se se esquecer, a aplicação fecha-se sozinha uns 3 minutos depois de fechar a janela.
+Para **fechar**, feche a janela do JurisIndex (ou carregue em Ctrl+Q) ou use o atalho «Fechar o JurisIndex» do menu Iniciar. Se se esquecer, a aplicação fecha-se sozinha uns 3 minutos depois de fechar a janela.
 
 ## Primeiros passos
 

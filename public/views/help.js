@@ -66,7 +66,7 @@ const FAQ = [
   ['Posso usar inteligência artificial?', `<p>Opcionalmente, em «Manutenção», pode ligar um modelo que corre <b>neste computador</b> (programa Ollama). Nada sai do computador. As respostas podem ter erros: confirme sempre no documento.</p>`],
   ['Como cito um documento num trabalho?', `<p>Na ficha do documento, carregue em «Citar», escolha o estilo (NP 405, APA ou OSCOLA) e copie. Para uma lista de vários documentos, use «Bibliografia» na biblioteca, que pode imprimir ou levar para o Word. Para os documentos de um processo, use «Bibliografia» em «Coleções» ou em «Preparar audiência».</p>`],
   ['Onde estão guardados os meus documentos?', `<p>Neste computador, numa pasta da aplicação. Nada é enviado para a internet. Se instalou a aplicação com o instalador, os dados ficam em «%LOCALAPPDATA%\\JurisIndex».</p>`],
-  ['Como fecho a aplicação?', `<p>Se instalou com o instalador, use o botão «Fechar o JurisIndex» no fim do menu, ou o atalho «Fechar o JurisIndex» do menu Iniciar. Também se fecha sozinha uns minutos depois de fechar a janela, se não estiver a fazer nada.</p>`],
+  ['Como fecho a aplicação?', `<p>Feche a janela do JurisIndex, como em qualquer outro programa (ou carregue em Ctrl+Q). Se ainda houver documentos a ser lidos por OCR, a aplicação pergunta primeiro: a leitura retoma quando voltar a abrir.</p>`],
 ];
 
 
