@@ -77,6 +77,13 @@ class Pool {
 
 const cpus = Math.max(1, os.cpus().length - 1);
 export const extractPool = new Pool(Math.min(2, cpus), { timeoutMs: 10 * 60_000 }); // leitura de ficheiros ao importar
-export const ocrPool = new Pool(cpus >= 3 ? 2 : 1); // OCR (lento, sem limite de tempo): não bloqueia as importações
+// OCR (lento, sem limite de tempo): não bloqueia as importações. O reconhecimento do Tesseract usa uma só thread, por isso
+// o que acelera é ler várias páginas ao mesmo tempo. A variável JURIS_OCR_THREADS fixa o total (para testes e para quem quiser).
+// Cada leitor extra gasta cerca de 250 MB: o total também fica limitado pela memória (uma thread por cada 3 GB).
+const OCR_BUDGET = Number(process.env.JURIS_OCR_THREADS)
+  || Math.max(1, Math.min(8, Math.floor(os.cpus().length / 4), Math.floor(os.totalmem() / 3e9)));
+const OCR_DOCS = OCR_BUDGET >= 2 ? 2 : 1;                         // documentos em simultâneo
+export const OCR_THREADS_PER_DOC = Math.max(1, Math.floor(OCR_BUDGET / OCR_DOCS)); // páginas em simultâneo em cada documento
+export const ocrPool = new Pool(OCR_DOCS);
 
 export const closePools = () => Promise.all([extractPool.close(), ocrPool.close()]);

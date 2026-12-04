@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as store from './db.js';
 import { FILES_DIR } from './db.js';
-import { ocrPool, extractPool } from './pool.js';
+import { ocrPool, extractPool, OCR_THREADS_PER_DOC } from './pool.js';
 import { IMAGE_EXTS } from './extract.js';
 import { availableLangs } from './ocr.js';
 
@@ -47,7 +47,7 @@ async function runOcr(id) {
   try {
     const existing = store.getPages(id);
     const langs = langsFor.get(id) || getOcrLangs();
-    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), ext: row.ext, existing, langs, redo: redoIds.has(id) }, (p) =>
+    const { pages } = await ocrPool.run('ocr', { path: path.join(FILES_DIR, row.stored_name), ext: row.ext, existing, langs, redo: redoIds.has(id), threads: OCR_THREADS_PER_DOC }, (p) =>
       store.setOcr(id, 'running', `${p.done} de ${p.total} ${p.total === 1 ? 'página' : 'páginas'}`));
     store.setPages(id, pages, { ocrStatus: 'done', paged: row.ext === 'pdf' });
   } catch (e) {

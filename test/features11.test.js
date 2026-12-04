@@ -270,3 +270,36 @@ test('progresso da leitura: o ecrã consulta-o por identificador; o que é invá
   assert.deepEqual(getProgress(pid), {}, 'o registo é limpo quando o ficheiro fica lido');
   assert.deepEqual((await j('/api/uploads/progress/' + pid)).body, {});
 });
+
+test('OCR: ler várias páginas ao mesmo tempo dá o mesmo texto que ler uma de cada vez, e conta todas as páginas', async () => {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const { default: PDFDocument } = await import('pdfkit');
+  const { ocrFile } = await import('../src/ocr.js');
+  // PDF digitalizado inventado: quatro páginas que são só imagens (sem texto)
+  const frases = ['Contrato de arrendamento urbano', 'Renda mensal e caução', 'Resolução do contrato por falta de pagamento', 'Despejo e entrega do locado'];
+  const pdf = await new Promise((resolve) => {
+    const d = new PDFDocument({ size: [595, 842], margin: 0 }), chunks = [];
+    d.on('data', (c) => chunks.push(c)); d.on('end', () => resolve(Buffer.concat(chunks)));
+    frases.forEach((f, i) => {
+      if (i) d.addPage({ size: [595, 842], margin: 0 });
+      const c = createCanvas(1190, 1684), g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#000'; g.font = 'bold 54px Arial';
+      for (let l = 0; l < 6; l++) g.fillText(f, 80, 200 + l * 120);
+      d.image(c.toBuffer('image/png'), 0, 0, { width: 595, height: 842 });
+    });
+    d.end();
+  });
+  const ficheiro = path.join(DATA, 'digitalizado-4pag.pdf');
+  fs.writeFileSync(ficheiro, pdf);
+  const vazio = ['', '', '', ''];
+  const prog1 = [], prog3 = [];
+  const um = await ocrFile(ficheiro, 'pdf', vazio, ['por'], (p) => prog1.push(p.done), { threads: 1 });
+  const tres = await ocrFile(ficheiro, 'pdf', vazio, ['por'], (p) => prog3.push(p.done), { threads: 3 });
+  assert.deepEqual(tres, um, 'o texto não depende de quantas páginas se leem ao mesmo tempo');
+  assert.equal(um.length, 4);
+  assert.match(um[0].toLowerCase(), /arrendamento/);
+  assert.match(um[3].toLowerCase(), /despejo/);
+  assert.equal(Math.max(...prog3), 4, 'todas as páginas são contadas');
+  assert.deepEqual([...prog3].sort(), [0, 1, 2, 3, 4], 'um aviso no início e um por página lida');
+});

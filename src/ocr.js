@@ -118,13 +118,18 @@ const clean = (t) => t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
  * @param existing   texto atual por página (índice 0 = página 1)
  * @param langs      idiomas, por exemplo ['por','eng']
  * @param onProgress ({done,total}) a cada página lida
+ * @param threads    quantas páginas do mesmo documento se leem ao mesmo tempo (cada uma com o seu leitor do Tesseract)
  */
-export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgress = () => {}, { redo = false } = {}) {
+export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgress = () => {}, { redo = false, threads = 1 } = {}) {
   const have = availableLangs();
   const use = [...new Set(langs.filter((l) => have[l]))];
   if (!use.length) use.push('por');
-  const worker = await createWorker(use.join('+'), 1, { langPath: langDir(use), cachePath: path.join(os.tmpdir(), 'jurisindex-ocr', 'cache'), gzip: true });
+  const make = () => createWorker(use.join('+'), 1, { langPath: langDir(use), cachePath: path.join(os.tmpdir(), 'jurisindex-ocr', 'cache'), gzip: true });
+  const workers = [];
   try {
+    const n = ext === 'pdf' ? Math.max(1, Math.min(16, Math.floor(threads))) : 1;
+    workers.push(...(await Promise.all(Array.from({ length: n }, make))));
+    const worker = workers[0];
     if (ext !== 'pdf') {
       onProgress({ done: 0, total: 1 });
       const img = await loadImage(await fsp.readFile(filePath));
@@ -158,17 +163,17 @@ export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgre
         await page.render({ canvasContext: ctx, canvas, viewport }).promise;
         return prepare(canvas); // null = página em branco: não gasta tempo a lê-la
       };
-      for (const i of todo) {
-        const page = await pdf.getPage(i + 1);
+      // as páginas são preparadas uma a uma, mas o reconhecimento (a parte lenta) corre em vários leitores ao mesmo tempo
+      const readPage = async (w, page, i) => {
         const ready = await render(page, TARGET_WIDTH);
         if (ready) {
-          const r = (await worker.recognize(ready.toBuffer('image/png'))).data;
+          const r = (await w.recognize(ready.toBuffer('image/png'))).data;
           let text = clean(r.text);
           // leitura pouco segura: tenta outra vez com mais resolução e fica com a que tiver mais palavras certas
           if (r.confidence < RETRY_BELOW && text.length >= MIN_TEXT) {
             const again = await render(page, RETRY_WIDTH);
             if (again) {
-              const t2 = clean((await worker.recognize(again.toBuffer('image/png'))).data.text);
+              const t2 = clean((await w.recognize(again.toBuffer('image/png'))).data.text);
               if (cleanWords(t2).clean > cleanWords(text).clean) text = t2;
             }
           }
@@ -176,12 +181,24 @@ export async function ocrFile(filePath, ext, existing, langs = ['por'], onProgre
         }
         page.cleanup();
         onProgress({ done: ++done, total: todo.length });
+      };
+      const free = [...workers], running = new Set();
+      let failure = null;
+      for (const i of todo) {
+        while (!free.length && !failure) await Promise.race(running);
+        if (failure) break;
+        const w = free.pop();
+        const page = await pdf.getPage(i + 1);
+        const job = readPage(w, page, i).catch((e) => { failure = failure || e; }).finally(() => { running.delete(job); free.push(w); });
+        running.add(job);
       }
+      await Promise.all(running);
+      if (failure) throw failure;
       return pages;
     } finally {
       await task.destroy();
     }
   } finally {
-    await worker.terminate();
+    await Promise.all(workers.map((w) => w.terminate()));
   }
 }
