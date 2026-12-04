@@ -1,31 +1,28 @@
-# JurisIndex 1.1.3
+# JurisIndex 1.1.4
 
-> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.3.exe`.
+> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.4.exe`.
 
 **A sua biblioteca jurídica no computador.** Guarde acórdãos, pareceres, artigos, contratos e e-mails num só sítio e encontre qualquer coisa em segundos, mesmo uma frase dentro de um PDF com 200 páginas. Funciona só no seu computador: os documentos não saem de lá.
 
 Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
 
-## Novidades da 1.1.3
+## Novidades da 1.1.4
 
-- **Aplicação com janela própria.** O JurisIndex deixa de abrir no navegador e passa a ser uma aplicação independente, com a sua janela, o seu ícone na barra de tarefas e o seu atalho, como qualquer outro programa. Fechar a janela fecha a aplicação (e avisa se ainda houver leituras de OCR por acabar). O botão «Fechar o JurisIndex» deixou de ser preciso e foi retirado. O instalador fica maior (cerca de 150 MB) porque traz a própria janela.
-- **«Adicionar documento» em três passos.** Os passos «Escolha os ficheiros», «Reveja os dados sugeridos» e «Guarde na biblioteca» são agora secções que se abrem e fecham. No último há um retângulo por ficheiro, com os dados básicos sugeridos, e o botão «Alterar detalhes» abre um pop-up desse ficheiro com todos os campos.
-- **Avisa quando há uma versão nova.** Se ativar «Permitir a verificação de novas versões» em «Manutenção», a aplicação verifica ao abrir e mostra o aviso no painel inicial, com o botão «Descarregar e instalar». Continua desligado por omissão.
-- **Manutenção mais arrumada.** As caixas encaixam-se sem buracos e os botões já não saem das caixas, mesmo em janelas estreitas.
-- **Mais fácil de ler.** As perguntas frequentes têm um aspeto mais calmo, e os botões «Ajuda e tutorial» e «Acessibilidade e leitura» ficaram maiores e juntos no fundo do menu.
 - **Arrastar e largar em qualquer sítio.** Pode arrastar ficheiros ou pastas inteiras para qualquer página da janela: aparece um aviso e, ao largar, abre-se «Adicionar documento» já com eles.
-- **Acessibilidade mais prática.** Clicar fora da caixa guarda e fecha-a; mudar de cores faz uma onda a partir do botão que carregou; as escolhas ficam guardadas na própria biblioteca e mantêm-se sempre que fechar e voltar a abrir a aplicação.
 - **Menu que se esconde.** Um botão pequeno ao lado da pesquisa (ou Ctrl + B) esconde o menu da esquerda e volta a mostrá-lo; a escolha fica guardada. O botão «Painel» foi retirado: o nome «JurisIndex», no topo do menu, leva à página inicial.
-- **Interruptores na acessibilidade.** As opções com duas alternativas (botões maiores, reduzir animações, atalhos, etc.) são agora interruptores de ligar e desligar, e todas as mudanças de preferências têm uma transição suave.
-- **Tutorial com exemplo.** O passo «Rever e guardar» mostra agora um desenho do que vai ver depois de escolher um ficheiro.
-- **Mais animações e ecrãs mais arrumados.** Pequenos movimentos ao carregar nos botões, ao abrir os passos e ao mostrar avisos (desligam-se com «Reduzir animações»), e correções de espaçamento no mapa de citações, na preparação de audiência e no diagnóstico.
-- **Correção na pesquisa de palavras-chave.** O filtro da página «Palavras-chave e categorias» não escondia nada e agora funciona, sem distinguir acentos nem maiúsculas.
+- **Acessibilidade mais prática.** Clicar fora da caixa guarda e fecha-a; as opções com duas alternativas são agora interruptores de ligar e desligar; mudar de cores faz uma onda a partir do botão que carregou. As escolhas ficam guardadas na própria biblioteca e mantêm-se sempre que fechar e voltar a abrir a aplicação.
+- **Animações.** Pequenos movimentos ao mudar preferências, ao carregar nos botões, ao abrir os passos e ao mostrar avisos. Se não as vir, abra «Acessibilidade» e desligue «Reduzir animações»: vem ligado quando o Windows tem as animações desligadas.
+- **Tutorial com exemplo.** O passo «Rever e guardar» mostra um desenho do que vai ver depois de escolher um ficheiro.
+- **Ecrãs mais arrumados.** Correções de espaçamento no mapa de citações, na preparação de audiência, no diagnóstico, na biblioteca, nas coleções e na ficha do documento. A caixa de pesquisa do topo deixa de encolher até desaparecer em janelas estreitas.
+- **Instalador mais pequeno.** Passou de 151 para cerca de 121 MB, sem perder nenhuma função.
 
-Quem já tem a 1.1.x só precisa de executar o novo instalador por cima: a biblioteca mantém-se. A 1.1.2 trouxe a leitura de digitalizações (OCR) muito mais rápida, o progresso página a página e a importação mais rápida.
+A 1.1.3 trouxe a janela própria (a aplicação deixou de abrir no navegador), o ecrã «Adicionar documento» em três passos, o aviso de versões novas, a página de manutenção arrumada e a correção do filtro de palavras-chave. A 1.1.2 trouxe a leitura de digitalizações (OCR) muito mais rápida e a importação mais rápida.
+
+Quem já tem a 1.1.x só precisa de executar o novo instalador por cima: a biblioteca mantém-se.
 
 ## Como instalar
 
-1. Descarregue **`JurisIndex-Setup-1.1.3.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
+1. Descarregue **`JurisIndex-Setup-1.1.4.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
 2. Se o Windows mostrar **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece porque o instalador ainda não tem assinatura digital paga; não significa que haja um problema.
 3. Leia a licença, carregue em «Aceito» e siga os passos. Não pede palavra-passe de administrador.
 4. No fim a aplicação abre na sua própria janela (não usa o navegador). Nas vezes seguintes, abra o «JurisIndex» no menu Iniciar.
@@ -66,4 +63,4 @@ Use **«Aplicações e funcionalidades»** do Windows (em «Definições»), o a
 
 ## Dúvidas e erros
 
-Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.3), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
+Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.4), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
