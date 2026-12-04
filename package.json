@@ -2,9 +2,11 @@
   "name": "jurisindex",
   "version": "1.1.2",
   "description": "Biblioteca jurídica digital pessoal",
-  "main": "src/server.js",
+  "main": "main.cjs",
   "scripts": {
     "start": "node src/server.js",
+    "app": "electron .",
+    "app": "electron .",
     "test": "node --test --test-timeout=120000 \"test/*.test.js\"",
     "seed": "node scripts/make-samples.js",
     "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1",
@@ -45,6 +47,7 @@
   },
   "devDependencies": {
     "axe-core": "^4.14.1",
+    "electron": "^45.6.1",
     "playwright-core": "^1.65.1"
   }
 }

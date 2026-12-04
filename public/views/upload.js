@@ -164,7 +164,7 @@ export default async function uploadView() {
     const items = all.filter((i) => SUPPORTED.test(i.file.name) && !i.file.name.startsWith('~$'));
     const ignored = all.length - items.length;
     if (!items.length) {
-      panel.innerHTML = `<div class="notice warn" style="margin-top:14px">${all.length ? 'Não foram encontrados PDF, DOCX, DOC ou TXT nesta pasta.' : 'A pasta está vazia, ou o browser não deixou ler o seu conteúdo.'}</div>`;
+      panel.innerHTML = `<div class="notice warn" style="margin-top:14px">${all.length ? 'Não foram encontrados PDF, DOCX, DOC ou TXT nesta pasta.' : 'A pasta está vazia, ou a aplicação não conseguiu ler o seu conteúdo.'}</div>`;
       return;
     }
     const root = items[0].rel.split('/')[0];

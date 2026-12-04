@@ -57,7 +57,7 @@ export function a11yQuery() {
 export const ttsAvailable = () => 'speechSynthesis' in window;
 export function stopSpeaking() { if (ttsAvailable()) speechSynthesis.cancel(); }
 export function speak(text) {
-  if (!ttsAvailable()) return toast('Este browser não tem leitura em voz alta.', true);
+  if (!ttsAvailable()) return toast('Este computador não tem leitura em voz alta.', true);
   stopSpeaking();
   const voices = speechSynthesis.getVoices();
   const voice = voices.find((v) => /^pt[-_]PT/i.test(v.lang)) || voices.find((v) => /^pt/i.test(v.lang));

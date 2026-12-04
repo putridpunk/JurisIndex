@@ -70,13 +70,13 @@ Source: "..\build\opt\fra\*"; DestDir: "{app}\app\node_modules\@tesseract.js-dat
 Source: "..\build\opt\spa\*"; DestDir: "{app}\app\node_modules\@tesseract.js-data\spa"; Flags: recursesubdirs createallsubdirs ignoreversion; Components: ocr_spa
 
 [Icons]
-Name: "{autoprograms}\{#AppName}\{cm:StartMenuOpen}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\JurisIndex.vbs"" open"; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"
-Name: "{autoprograms}\{#AppName}\{cm:StartMenuClose}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\JurisIndex.vbs"" stop"; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#AppName}\{cm:StartMenuOpen}"; Filename: "{app}\JurisIndex.exe"; Parameters: """{app}\app"""; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#AppName}\{cm:StartMenuClose}"; Filename: "{app}\JurisIndex.exe"; Parameters: """{app}\app"" --stop"; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"
 Name: "{autoprograms}\{#AppName}\{cm:StartMenuUninstall}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\JurisIndex.vbs"" open"; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\JurisIndex.exe"; Parameters: """{app}\app"""; IconFilename: "{app}\JurisIndex.ico"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\JurisIndex.vbs"" open"; Description: "{cm:RunAfter}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\JurisIndex.exe"; Parameters: """{app}\app"""; WorkingDir: "{app}"; Description: "{cm:RunAfter}"; Flags: postinstall nowait skipifsilent
 
 ; O desinstalador apaga tudo: ficheiros da aplicação, a biblioteca (dados do utilizador) e a cache temporária de OCR.
 [UninstallDelete]
@@ -85,7 +85,7 @@ Type: filesandordirs; Name: "{localappdata}\JurisIndex"
 Type: filesandordirs; Name: "{%TEMP}\jurisindex-ocr"
 
 [Code]
-{ A aplicação corre como JurisIndex.exe (o Node incluído); se esse processo existir, a aplicação está aberta. }
+{ A aplicação corre como JurisIndex.exe (janela e servidor); se esse processo existir, a aplicação está aberta. }
 function AppIsRunning(): Boolean;
 var
   Code: Integer;

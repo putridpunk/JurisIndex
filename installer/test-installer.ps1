@@ -18,6 +18,8 @@ Write-Host '1) Instalar (silencioso)'
 $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"", '/NOICONS', '/TASKS=""', "/LOG=`"$env:TEMP\jx-setup.log`"" -Wait -PassThru
 Check ($p.ExitCode -eq 0) "instalador terminou com código 0 (obtido $($p.ExitCode))"
 Check (Test-Path "$dir\JurisIndex.exe") 'JurisIndex.exe instalado'
+Check (Test-Path "$dir\app\main.cjs") 'janela da aplicação (Electron) instalada'
+Check (-not (Test-Path "$dir\JurisIndex.vbs")) 'sem o antigo lançador para o navegador'
 Check (Test-Path "$dir\app\src\server.js") 'ficheiros da aplicação instalados'
 Check (Test-Path "$dir\app\node_modules\pdfjs-dist") 'dependências instaladas'
 Check (Test-Path "$dir\app\node_modules\pdfjs-dist\wasm\jbig2.wasm") 'descodificador de digitalizações JBIG2 instalado'
@@ -25,9 +27,9 @@ Check (Test-Path "$dir\unins000.exe") 'desinstalador criado'
 Check (Test-Path "$dir\LICENSE") 'texto da licença instalado'
 Check (Test-Path $regKey) 'entrada em "Aplicações e funcionalidades" criada'
 
-Write-Host '2) Arrancar (como o atalho, sem janela) e usar'
-$env:JURIS_NO_BROWSER = '1'; $env:JURIS_IDLE_MS = '90000' # margem larga: os passos 2 a 4 não podem ser apanhados pelo fecho automático
-Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
+Write-Host '2) Arrancar (modo de teste, sem janela) e usar'
+$env:JURIS_SEM_JANELA = '1'; $env:JURIS_IDLE_MS = '90000' # margem larga: os passos 2 a 4 não podem ser apanhados pelo fecho automático
+Start-Process "$dir\JurisIndex.exe" -ArgumentList "`"$dir\app`"" -WorkingDirectory $dir
 Check (WaitFor { Ping } 40) 'a aplicação responde'
 Check (Running) 'processo JurisIndex.exe em execução'
 $s = Invoke-RestMethod 'http://127.0.0.1:38417/api/settings'
@@ -48,12 +50,21 @@ Check ((Test-Path "$dir\JurisIndex.exe") -and (Test-Path "$data\jurisindex.db"))
 Check (Running) 'a aplicação continua aberta'
 
 Write-Host '4) Fechar pelo atalho «Fechar o JurisIndex»'
-Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" stop"
+Start-Process "$dir\JurisIndex.exe" -ArgumentList "`"$dir\app`" --stop" -WorkingDirectory $dir
 Check (WaitFor { -not (Ping) -and -not (Running) } 20) 'a aplicação fechou'
+
+Write-Host '4b) A janela da aplicação (sem navegador)'
+Remove-Item Env:JURIS_SEM_JANELA
+Start-Process "$dir\JurisIndex.exe" -ArgumentList "`"$dir\app`"" -WorkingDirectory $dir
+Check (WaitFor { (Get-Process JurisIndex -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'JurisIndex*' }) } 40) 'abriu uma janela própria «JurisIndex»'
+Check (-not (Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*JurisIndex*' })) 'não abriu nenhum navegador'
+Get-Process JurisIndex -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+Check (WaitFor { -not (Ping) -and -not (Running) } 20) 'ao fechar a janela, a aplicação fecha-se'
+$env:JURIS_SEM_JANELA = '1'
 
 Write-Host '5) Fecho automático quando ninguém usa a aplicação'
 $env:JURIS_IDLE_MS = '12000'
-Start-Process wscript.exe -ArgumentList "`"$dir\JurisIndex.vbs`" open"
+Start-Process "$dir\JurisIndex.exe" -ArgumentList "`"$dir\app`"" -WorkingDirectory $dir
 Check (WaitFor { Ping } 40) 'arrancou de novo'
 Check (WaitFor { -not (Running) } 90) 'fechou sozinha depois de ficar sem atividade'
 Check (Test-Path "$data\jurisindex.db") 'os dados continuam guardados'
@@ -68,7 +79,7 @@ Check (-not (Test-Path $ocr)) 'cache de OCR apagada'
 Check (-not (Test-Path $regKey)) 'entrada em "Aplicações e funcionalidades" removida'
 Check ($null -eq (Get-ScheduledTask -TaskName JurisIndexPrazos -ErrorAction SilentlyContinue)) 'aviso diário de prazos removido'
 
-Remove-Item Env:JURIS_NO_BROWSER, Env:JURIS_IDLE_MS -ErrorAction SilentlyContinue
+Remove-Item Env:JURIS_SEM_JANELA, Env:JURIS_IDLE_MS -ErrorAction SilentlyContinue
 # limpeza de segurança: se algum passo falhou a meio, não deixa restos (a pasta de dados não existia no início)
 Get-Process JurisIndex -ErrorAction SilentlyContinue | Stop-Process -Force
 if (Test-Path "$dir\unins000.exe") { Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }

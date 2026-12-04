@@ -17,8 +17,7 @@ New-Item -ItemType Directory -Force "$stage\app" | Out-Null
 node installer/make-icon.mjs build/JurisIndex.ico
 Copy-Item build\JurisIndex.ico $stage
 Copy-Item src, public -Destination "$stage\app" -Recurse
-Copy-Item package.json, package-lock.json, README.md, installer\launcher.js -Destination "$stage\app"
-Copy-Item installer\JurisIndex.vbs $stage
+Copy-Item package.json, package-lock.json, README.md, main.cjs -Destination "$stage\app"
 Copy-Item LICENSE $stage
 
 Write-Host "A instalar as dependências (só as necessárias em produção)..."
@@ -39,19 +38,25 @@ foreach ($l in 'fra', 'spa') {
   }
 }
 
-# Node portátil com outro nome: o desinstalador reconhece a aplicação aberta por este nome de processo
-$node = node -p "process.execPath"
-Copy-Item $node "$stage\JurisIndex.exe"
+# O Electron dá a janela própria da aplicação e também corre o servidor (em modo Node). Fica com o nome JurisIndex.exe:
+# o desinstalador reconhece a aplicação aberta por este nome de processo.
+$electron = Join-Path $root 'node_modules\electron\dist'
+if (-not (Test-Path "$electron\electron.exe")) { throw 'Electron não encontrado. Execute «npm install» e, se for preciso, «node node_modules\electron\install.js».' }
+Copy-Item "$electron\*" $stage -Recurse -Force
+Move-Item "$stage\electron.exe" "$stage\JurisIndex.exe" -Force
+# idiomas da interface do Chromium: só o português e o inglês (o resto pesa dezenas de MB)
+Get-ChildItem "$stage\locales" -Filter *.pak | Where-Object { $_.Name -notin 'pt-PT.pak', 'pt-BR.pak', 'en-US.pak' } | Remove-Item -Force
 
 # Teste rápido: a aplicação empacotada tem de conseguir carregar-se (apanha dependências em falta).
 Write-Host "A verificar que a aplicação empacotada arranca..."
 $env:JURIS_DATA = Join-Path $env:TEMP ("jx-smoke-" + [guid]::NewGuid().ToString('N'))
+$env:ELECTRON_RUN_AS_NODE = '1'
 Push-Location "$stage\app"
 & "$stage\JurisIndex.exe" -e "import('./src/server.js').then(() => process.exit(0)).catch((e) => { console.error(e.message); process.exit(1); })"
 $smoke = $LASTEXITCODE
 Pop-Location
 Remove-Item $env:JURIS_DATA -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item Env:JURIS_DATA
+Remove-Item Env:JURIS_DATA, Env:ELECTRON_RUN_AS_NODE
 if ($smoke -ne 0) { throw 'A aplicação empacotada não arranca (ver a mensagem acima).' }
 
 Write-Host "A compilar o instalador..."

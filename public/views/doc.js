@@ -138,7 +138,7 @@ export default async function docView({ params, args, live }) {
       } catch (e) { toast(e.message, true); }
     };
     $('#bPrint').onclick = () => {
-      if (d.ext === 'pdf') { window.open(fileUrl, '_blank', 'noopener'); toast('O PDF abriu num novo separador: use o botão de imprimir do visualizador.'); return; }
+      if (d.ext === 'pdf') { window.open(fileUrl, '_blank', 'noopener'); toast('O PDF abriu numa nova janela: use o botão de imprimir do visualizador.'); return; }
       try { const w = $('#viewerFrame').contentWindow; w.focus(); w.print(); } catch { window.open(srcFor(), '_blank', 'noopener'); }
     };
     if ($('#bDel')) $('#bDel').onclick = async () => {

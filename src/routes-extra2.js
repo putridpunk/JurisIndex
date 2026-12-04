@@ -407,7 +407,7 @@ export function mountExtra2(app, c) {
     try { await downloadInstaller({ url: info.installerUrl, sha256: info.installerSha256, dest: file }); } catch (e) { await rm(file); throw httpErr(422, ptError(e, 'Não foi possível descarregar a atualização.')); }
     res.json({ ok: true, version: info.latest });
     // espera que este processo termine e só então abre o instalador (que recusa correr com a aplicação aberta)
-    const cmd = `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Process -FilePath '${file.replace(/'/g, "''")}'`;
+    const cmd = `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3; Start-Process -FilePath '${file.replace(/'/g, "''")}'`;
     spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     setTimeout(() => process.exit(0), 500);
   }));

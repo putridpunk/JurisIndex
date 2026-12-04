@@ -8,6 +8,7 @@ Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
 
 ## Novidades da 1.1.2
 
+- **Aplicação com janela própria.** O JurisIndex deixa de abrir no navegador e passa a ser uma aplicação independente, com a sua janela, o seu ícone na barra de tarefas e o seu atalho, como qualquer outro programa. Fechar a janela fecha a aplicação (e avisa se ainda houver leituras de OCR por acabar). O instalador fica maior (cerca de 150 MB) porque traz a própria janela.
 - **Leitura de digitalizações (OCR) muito mais rápida.** O OCR passa a ler várias páginas do mesmo PDF ao mesmo tempo, conforme os processadores e a memória do computador. Num conjunto de 29 digitalizações (1067 páginas), num computador com muitos processadores, o tempo desceu de cerca de 7 minutos para menos de 2, com o mesmo texto reconhecido; em computadores mais modestos o ganho é menor.
 - **Progresso página a página.** No painel de carregamento, cada PDF mostra a página em que vai a leitura («página X de Y») e a barra avança página a página.
 - **Importação mais rápida.** A importação de uma pasta com muitos ficheiros ficou cerca de 30 % mais rápida.
@@ -19,9 +20,9 @@ Quem já tem a 1.1.1 só precisa de executar o novo instalador por cima: a bibli
 1. Descarregue **`JurisIndex-Setup-1.1.2.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
 2. Se o Windows mostrar **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece porque o instalador ainda não tem assinatura digital paga; não significa que haja um problema.
 3. Leia a licença, carregue em «Aceito» e siga os passos. Não pede palavra-passe de administrador.
-4. No fim a aplicação abre no seu navegador. Nas vezes seguintes, abra o «JurisIndex» no menu Iniciar.
+4. No fim a aplicação abre na sua própria janela (não usa o navegador). Nas vezes seguintes, abra o «JurisIndex» no menu Iniciar.
 
-Requisitos: Windows 10 ou 11 de 64 bits, cerca de 350 MB livres (mais o espaço dos seus documentos). Não precisa de instalar mais nada: o instalador já traz tudo.
+Requisitos: Windows 10 ou 11 de 64 bits, cerca de 700 MB livres (mais o espaço dos seus documentos). Não precisa de instalar mais nada: o instalador já traz tudo.
 
 ## Como desinstalar
 

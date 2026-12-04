@@ -17,7 +17,7 @@ Funciona **só no seu computador**: os documentos não saem de lá nem vão para
 1. Abra o ficheiro **`JurisIndex-Setup-<versão>.exe`** (duplo clique).
 2. Se o Windows mostrar a mensagem **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece com programas novos que ainda não são conhecidos da Microsoft; não significa que haja um problema.
 3. Siga os passos do instalador (pode deixar tudo como está). Não pede palavra-passe de administrador.
-4. No fim, a aplicação abre sozinha no seu navegador (Edge, Chrome ou outro). Nas vezes seguintes, abra o **«JurisIndex»** no menu Iniciar.
+4. No fim, a aplicação abre sozinha na sua própria janela (não precisa de navegador). Nas vezes seguintes, abra o **«JurisIndex»** no menu Iniciar.
 
 Para **fechar**, use o botão «Fechar o JurisIndex» (na barra do lado esquerdo) ou o atalho do mesmo nome no menu Iniciar. Se se esquecer, a aplicação fecha-se sozinha uns 3 minutos depois de fechar a janela.
 
