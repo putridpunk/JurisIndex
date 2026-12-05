@@ -884,3 +884,6 @@ html[data-side='hidden'] .sidebar { display: none; }
 .pdfv-bar [data-a=prev], .pdfv-bar [data-a=next], .pdfv-bar [data-a=in], .pdfv-bar [data-a=out], .pdfv-bar [data-a=mprev], .pdfv-bar [data-a=mnext] { min-width: 38px; padding-inline: 8px; font-weight: 700; }
 .pdfv-bar input[type=search] { width: 13em; min-width: 0; flex: 1 1 8em; }
 .pdfv-find { flex: 1 1 18em; }
+
+.pdfv-find { flex-wrap: wrap; }
+.pdfv-count { overflow-wrap: anywhere; }

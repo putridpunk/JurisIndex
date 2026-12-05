@@ -19,7 +19,7 @@ import { fillTemplate } from '../public/template.js';
 import { suggestDecision } from './decision-suggest.js';
 import { scanLibrary, nearPairs, scan as nearScan } from './near.js';
 import { previewDecisions, importDecisions } from './decision-import.js';
-import { spawn, execFile } from 'node:child_process';
+import { spawnSync, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkIntegrity, repair, lastIntegrity } from './integrity.js';
 import { scanner, buildPdf, ScanError } from './scan.js';
@@ -408,7 +408,9 @@ export function mountExtra2(app, c) {
     res.json({ ok: true, version: info.latest });
     // espera que este processo termine e só então abre o instalador (que recusa correr com a aplicação aberta)
     const cmd = `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3; Start-Process -FilePath '${file.replace(/'/g, "''")}'`;
-    spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // «cmd /c start» dá ao PowerShell a sua própria consola: sem isto ele morria junto com este processo e o instalador nunca abria
+    const enc = Buffer.from(cmd, 'utf16le').toString('base64');
+    spawnSync('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-EncodedCommand', enc], { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
     setTimeout(() => process.exit(0), 500);
   }));
 
