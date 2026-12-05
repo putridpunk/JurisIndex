@@ -1,27 +1,32 @@
-# JurisIndex 1.1.6
+# JurisIndex 1.1.7
 
-> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.6.exe`.
+> Texto para a publicação («release») no GitHub. Anexe o ficheiro `JurisIndex-Setup-1.1.7.exe`.
 
 **A sua biblioteca jurídica no computador.** Guarde acórdãos, pareceres, artigos, contratos e e-mails num só sítio e encontre qualquer coisa em segundos, mesmo uma frase dentro de um PDF com 200 páginas. Funciona só no seu computador: os documentos não saem de lá.
 
 Se algo correr mal, diga-me (veja «Dúvidas e erros» mais abaixo).
 
-## Novidades da 1.1.6
+## Novidades da 1.1.7
 
-- **Juntar à minha biblioteca.** Em «Manutenção», escolha uma cópia de segurança (um ficheiro .zip ou a pasta das cópias automáticas) e a aplicação acrescenta só o que falta, **sem substituir nada**: documentos, notas, excertos, desenhos, favoritos, coleções e prazos. Os documentos que já tem não se repetem. Serve para quem trabalha em dois computadores. Em bibliotecas grandes mostra o andamento («340 de 2000»); testei com 2000 documentos (245 MB) e demora cerca de 3 minutos, sem bloquear a aplicação.
-- **Levar a biblioteca para outro computador.** Há um cartão novo em «Manutenção», um passo no tutorial e perguntas novas na ajuda: criar a cópia, **restaurar** no outro computador se ainda não tem documentos, ou **juntar** se já tem.
-- **Restaurar cópias grandes.** Corrigido um defeito: o «Restaurar de um ficheiro .zip» recusava cópias com mais de 100 MB (o limite de um documento). Agora aceita cópias de qualquer tamanho.
-- **Ajuda e tutorial atualizados** com o arrastar e largar, o menu que se esconde, o botão «Mais» do leitor de PDF e as cópias entre computadores.
+Esta versão corrige defeitos que encontrei ao testar a aplicação de ponta a ponta, e acelera a junção de cópias grandes.
 
-> **Atenção:** quem tem a **1.1.3 ou a 1.1.4** não consegue atualizar pelo botão «Descarregar e instalar» (é esse botão que tem o defeito). Descarregue o instalador desta página, feche a aplicação e execute-o por cima: a biblioteca mantém-se. Quem tem a 1.1.5 pode atualizar pelo botão.
+- **Pesquisa avançada.** «Dentro do texto» repetia o mesmo documento uma vez por página onde a palavra aparecia (e contava páginas em vez de documentos). Um filtro de artigo mal formado dava erro. Ordenar por **autor** ou **natureza** punha no fim os nomes com acento («Ângelo» ficava depois de «bruno»); agora ordena sem distinguir maiúsculas nem acentos.
+- **Prazos e calendário.** Já não aceita datas que não existem (30 de fevereiro, 31 de abril). Um prazo ligado a um documento ou coleção que já não existe deixa de dar erro. As linhas do ficheiro de calendário (.ics) passam a respeitar o limite de 75 octetos da norma, para o Outlook e o Google Calendar não lerem mal os títulos com acentos.
+- **Coleções.** «Ações» e «ações» deixam de poder existir como duas coleções diferentes. Adicionar a uma coleção um documento que já não existe deixa de dar erro.
+- **Excertos e modelos.** Ao editar, já não se pode deixar um excerto ou uma nota em branco. No modelo de peças, o campo «hoje» usa a data local (entre a meia-noite e a uma da manhã, no verão, saía a de ontem).
+- **Sugestão de data.** Deixa de sugerir, a partir do texto, datas impossíveis como 31/02/2020.
+- **Mais rápido.** Juntar cópias grandes é cerca de dez vezes mais rápido, tal como escrever e ler as páginas de texto e eliminar de vez documentos da lixeira.
+- **Importação em lote.** A verificação prévia deixa de falhar com entradas inválidas.
 
-A 1.1.5 corrigiu a atualização automática (o instalador nunca abria), fez a janela lembrar o tamanho e a posição e deixou a barra do leitor de PDF mais compacta. A 1.1.4 trouxe o arrastar e largar em qualquer sítio, o menu da esquerda que se esconde (Ctrl + B), as melhorias de acessibilidade e um instalador mais pequeno. A 1.1.3 trouxe a janela própria (a aplicação deixou de abrir no navegador) e o ecrã «Adicionar documento» em três passos.
+> **Atenção:** quem tem a **1.1.3 ou a 1.1.4** não consegue atualizar pelo botão «Descarregar e instalar» (é esse botão que tem o defeito). Descarregue o instalador desta página, feche a aplicação e execute-o por cima: a biblioteca mantém-se. Quem tem a 1.1.5 ou a 1.1.6 pode atualizar pelo botão.
+
+A 1.1.6 trouxe o «Juntar à minha biblioteca», o cartão para levar a biblioteca para outro computador e o restauro de cópias com mais de 100 MB. A 1.1.5 corrigiu a atualização automática (o instalador nunca abria), fez a janela lembrar o tamanho e a posição e deixou a barra do leitor de PDF mais compacta. A 1.1.4 trouxe o arrastar e largar em qualquer sítio, o menu da esquerda que se esconde (Ctrl + B), as melhorias de acessibilidade e um instalador mais pequeno. A 1.1.3 trouxe a janela própria (a aplicação deixou de abrir no navegador) e o ecrã «Adicionar documento» em três passos.
 
 Quem já tem a 1.1.x só precisa de executar o novo instalador por cima: a biblioteca mantém-se.
 
 ## Como instalar
 
-1. Descarregue **`JurisIndex-Setup-1.1.6.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
+1. Descarregue **`JurisIndex-Setup-1.1.7.exe`** (em «Assets», no fim desta página) e abra-o com duplo clique.
 2. Se o Windows mostrar **«O Windows protegeu o seu computador»**, carregue em **«Mais informações»** e depois em **«Executar mesmo assim»**. Acontece porque o instalador ainda não tem assinatura digital paga; não significa que haja um problema.
 3. Leia a licença, carregue em «Aceito» e siga os passos. Não pede palavra-passe de administrador.
 4. No fim a aplicação abre na sua própria janela (não usa o navegador). Nas vezes seguintes, abra o «JurisIndex» no menu Iniciar.
@@ -62,4 +67,4 @@ Use **«Aplicações e funcionalidades»** do Windows (em «Definições»), o a
 
 ## Dúvidas e erros
 
-Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.6), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
+Veja primeiro a página «Ajuda e tutorial», dentro da aplicação. Para relatar um erro, abra um «Issue» neste repositório e indique: a versão (1.1.7), a versão do Windows, o que estava a fazer e o que aconteceu. **Não anexe documentos reais nem dados de clientes.**
