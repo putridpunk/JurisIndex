@@ -34,7 +34,7 @@ const STEPS = [
       <p>A caixa de pesquisa no topo da página também está sempre à mão, em qualquer ecrã.</p>
       <p>Para ir depressa a qualquer página, ação ou documento, carregue em <kbd>Ctrl</kbd> + <kbd>K</kbd> (ou em «Ir para…», no topo) e escreva algumas letras.</p>` },
   { route: '#/upload', target: '#drop', title: 'Adicionar documentos',
-    text: `<p>Para guardar um documento, <b>arraste o ficheiro para esta zona</b> ou carregue em «Escolher ficheiros no computador».</p>
+    text: `<p>Para guardar um documento, <b>arraste o ficheiro para esta zona</b> ou carregue em «Escolher ficheiros no computador». Também pode arrastar ficheiros ou pastas para <b>qualquer página da janela</b>: a aplicação abre este ecrã já com eles.</p>
       <p>Aceita PDF, Word, texto, e-mails, imagens digitalizadas e outros. Pode escolher <b>vários de uma só vez</b>, importar uma <b>pasta inteira</b> ou guardar uma <b>página da internet</b>.</p>` },
   { route: '#/upload', target: '#step2', title: 'Rever e guardar', preview: PREVIEW_REVIEW,
     text: `<p>Depois de escolher um ficheiro, a aplicação lê-o e <b>sugere</b> o título, o autor, a data e as palavras-chave.</p>
@@ -48,7 +48,8 @@ const STEPS = [
       <p>Para uma expressão exata, use aspas, por exemplo <i>“cláusula penal”</i>. Se escrever mal uma palavra, a aplicação sugere <i>«Quis dizer…?»</i>. Nos resultados vê a <b>página</b> onde o texto aparece.</p>` },
   { route: 'doc', target: '#meta', needsDoc: true, title: 'A ficha de um documento',
     text: `<p>Ao abrir um documento, vê o <b>ficheiro à esquerda</b> e os <b>dados à direita</b>.</p>
-      <p>Nos botões pode <b>descarregar</b>, <b>imprimir</b>, <b>citar</b> (já formatado), <b>ouvir</b> a ficha, <b>editar</b> os dados e marcar como <b>favorito</b>.</p>` },
+      <p>Nos botões pode <b>descarregar</b>, <b>imprimir</b>, <b>citar</b> (já formatado), <b>ouvir</b> a ficha, <b>editar</b> os dados e marcar como <b>favorito</b>.</p>
+      <p>Num PDF, a barra por cima do documento tem as páginas, o zoom, a pesquisa e «Realçar seleção». O botão <b>«Mais»</b> abre a categoria do realce, o filtro de realces e o desenho à mão.</p>` },
   { route: 'doc', target: '#annForm', needsDoc: true, title: 'Excertos, notas e coleções',
     text: `<p>Aqui pode <b>guardar excertos</b> (passagens importantes, com a página e a citação), escrever <b>notas privadas</b> e juntar o documento a uma <b>coleção</b>, por exemplo, por processo ou por cliente.</p>
       <p>Mais abaixo vê os <b>artigos citados</b>, os documentos <b>relacionados</b> e o <b>histórico</b> de alterações.</p>` },
@@ -60,10 +61,11 @@ const STEPS = [
       <p>É uma ajuda: confirme sempre a contagem com a lei aplicável.</p>` },
   { route: '#/manutencao', target: '#bBackup', title: 'Proteger os seus documentos',
     text: `<p>Faça <b>cópias de segurança</b> com regularidade. Aqui pode criar uma cópia agora ou ativar a <b>cópia automática</b> para uma pasta (por exemplo, num disco externo).</p>
+      <p>Se precisar da biblioteca <b>noutro computador</b>, o cartão «Levar a biblioteca para outro computador», mais abaixo, explica como: leva-se uma cópia e, no outro computador, <b>restaura-se</b> (se ainda não tem documentos) ou <b>junta-se</b> (se já tem, sem substituir nada).</p>
       <p>Se eliminar um documento por engano, vai para a <b>Lixeira</b> e fica lá 30 dias, por isso pode recuperá-lo.</p>` },
   { route: '#/', target: '#a11yTop', title: 'Ler com mais conforto',
     text: `<p>O botão <b>«Acessibilidade»</b> permite <b>aumentar o texto</b>, escolher um <b>tipo de letra para dislexia</b>, mudar as cores (escuro, creme, alto contraste), ajustar os espaços e pedir que a aplicação <b>leia em voz alta</b>.</p>
-      <p>As suas escolhas ficam guardadas neste computador.</p>` },
+      <p>As suas escolhas ficam guardadas na própria biblioteca: mantêm-se sempre que fechar e voltar a abrir a aplicação, e vão numa cópia de segurança.</p>` },
   { route: '#/ajuda', target: '#replayTutorial', title: 'Está pronto!',
     text: `<p>Já conhece o essencial. Se tiver dúvidas, a página <b>«Ajuda e tutorial»</b> responde às perguntas mais comuns e tem este botão para <b>repetir o tutorial</b> sempre que quiser.</p>
       <p>Comece por adicionar o seu primeiro documento. Bom trabalho!</p>` },

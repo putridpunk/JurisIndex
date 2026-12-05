@@ -14,7 +14,7 @@ import { htmlToText } from './textconv.js';
 import { lookupDoi } from './lookup.js';
 import { exportPackage, importPackage } from './share.js';
 import { bibliographyEntries, bibliographyDocx } from './bibliography.js';
-import { incrementalBackup, restoreFromFolder, getAutoBackup, setAutoBackup, lastIncremental } from './backup.js';
+import { incrementalBackup, restoreFromFolder, mergeFromZip, mergeFromFolder, getAutoBackup, setAutoBackup, lastIncremental } from './backup.js';
 import { watchStatus } from './watch.js';
 import { recentLogs, logFile } from './log.js';
 import { STYLES } from '../public/cite.js';
@@ -171,6 +171,14 @@ export function mountExtra(app, c) {
   }));
   app.post('/api/restore-folder', requireLocal, wrap(async (req, res) => {
     try { const r = await restoreFromFolder(req.body?.folder); resumeOcr(); res.json(r); } catch (e) { throw httpErr(422, ptError(e)); }
+  }));
+  /** «Juntar» em vez de «restaurar»: acrescenta à biblioteca atual o que falta numa cópia, sem substituir nada. */
+  app.post('/api/merge', requireLocal, upload.single('file'), wrap(async (req, res) => {
+    if (!req.file) throw httpErr(400, 'Nenhum ficheiro recebido.');
+    try { const r = await mergeFromZip(req.file.path, { cleanMeta }); resumeOcr(); res.json(r); } catch (e) { throw httpErr(422, ptError(e, 'Não foi possível juntar a cópia de segurança.')); } finally { await rm(req.file.path); }
+  }));
+  app.post('/api/merge-folder', requireLocal, wrap(async (req, res) => {
+    try { const r = await mergeFromFolder(req.body?.folder, { cleanMeta }); resumeOcr(); res.json(r); } catch (e) { throw httpErr(422, ptError(e, 'Não foi possível juntar a cópia de segurança.')); }
   }));
 
   /* ---------- partilha de pacotes ---------- */

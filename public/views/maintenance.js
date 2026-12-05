@@ -20,7 +20,19 @@ export default async function maintenance({ live }) {
         <p class="hint">Um único ficheiro com tudo. Para bibliotecas grandes, prefira a cópia automática abaixo, que só copia o que é novo.</p>
         <h3 class="subh">Restaurar de um ficheiro .zip</h3>
         <p class="hint">Substitui a biblioteca atual. A atual não é apagada: fica guardada numa pasta à parte, dentro da pasta de dados.</p>
-        <button class="btn" id="bRestore">Escolher ficheiro de cópia…</button><input type="file" id="restorePick" class="sr" accept=".zip" aria-label="Ficheiro de cópia de segurança"></section>
+        <button class="btn" id="bRestore">Escolher ficheiro de cópia…</button><input type="file" id="restorePick" class="sr" accept=".zip" aria-label="Ficheiro de cópia de segurança">
+        <h3 class="subh">Juntar à minha biblioteca</h3>
+        <p class="hint">Acrescenta só o que falta (documentos, notas, excertos, desenhos, favoritos, coleções e prazos) e <b>não substitui nada</b>. Os documentos que já tem não se repetem.</p>
+        <button class="btn" id="bMerge">Juntar uma cópia (.zip)…</button><input type="file" id="mergePick" class="sr" accept=".zip" aria-label="Ficheiro de cópia de segurança a juntar"></section>
+
+      <section class="card" id="trocar"><h2>Levar a biblioteca para outro computador</h2>
+        <p>A aplicação não sincroniza sozinha: leva-se a biblioteca numa cópia de segurança. Instale o JurisIndex no outro computador e siga estes passos.</p>
+        <ol class="passos">
+          <li><b>No computador onde está a biblioteca:</b> carregue em «Criar cópia de segurança (ficheiro .zip)» e guarde o ficheiro num disco externo, numa pen ou noutro serviço à sua escolha. Se a biblioteca for grande, use antes a «Cópia automática para uma pasta», que só copia o que é novo.</li>
+          <li><b>No outro computador, se ainda não tem documentos:</b> use «Restaurar de um ficheiro .zip» (ou «Restaurar a partir desta pasta…»).</li>
+          <li><b>Se já tem documentos nos dois computadores:</b> use «Juntar à minha biblioteca». Entra só o que falta e nada do que já tem é substituído.</li>
+        </ol>
+        <p class="hint">Para trabalhar nos dois computadores, repita o processo sempre que mudar: faça uma cópia no que esteve a usar e <b>junte-a</b> no outro. As cópias <b>não são cifradas</b>: trate o ficheiro, a pen ou o disco como se fossem os próprios documentos. Não copie à mão a pasta de dados nem a ponha numa pasta sincronizada: pode danificar a biblioteca.</p></section>
 
       <section class="card"><h2>Cópia automática para uma pasta</h2>
         <p>Copia só os documentos novos para uma pasta à sua escolha (por exemplo, num disco externo ou numa pasta sincronizada) e guarda as últimas 7 versões da base de dados. Verifica sempre o resultado.</p>
@@ -33,7 +45,10 @@ export default async function maintenance({ live }) {
         ${last ? `<div class="notice ${last.ok ? 'ok' : 'err'}" style="margin-top:14px">${last.ok ? `Última cópia: ${esc(fmtDateTime(last.at))} — ${plural(last.documents, 'documento', 'documentos')}, ${plural(last.copied, 'novo copiado', 'novos copiados')} (${fmtSize(last.bytesCopied)}). Verificada.` : `A última tentativa falhou (${esc(fmtDateTime(last.at))}): ${esc(last.error)}`}</div>` : ''}
         <h3 class="subh">Restaurar desta pasta</h3>
         <p class="hint">Usa a versão mais recente da base de dados e os ficheiros da pasta acima. A biblioteca atual fica guardada à parte.</p>
-        <button class="btn" id="abRestore" ${ab.folder ? '' : 'disabled'}>Restaurar a partir desta pasta…</button></section>
+        <button class="btn" id="abRestore" ${ab.folder ? '' : 'disabled'}>Restaurar a partir desta pasta…</button>
+        <h3 class="subh">Juntar desta pasta à minha biblioteca</h3>
+        <p class="hint">Acrescenta só o que falta, sem substituir nada. Use no computador onde já tem documentos.</p>
+        <button class="btn" id="abMerge" ${ab.folder ? '' : 'disabled'}>Juntar a partir desta pasta…</button></section>
 
       <section class="card"><h2>Pasta vigiada</h2>
         <p>Os documentos colocados nesta pasta do computador são importados automaticamente, assim que o sistema os deteta. Os ficheiros originais ficam onde estão.</p>
@@ -125,7 +140,7 @@ export default async function maintenance({ live }) {
     $(input).onchange = async (e) => {
       const file = e.target.files[0];
       e.target.value = '';
-      if (!file || (ask && !(await confirmDlg(ask.title, ask.text(file), ask.ok)))) return;
+      if (!file || (ask && !(await confirmDlg(ask.title, ask.text(file), ask.ok, ask.danger ?? true)))) return;
       const fd = new FormData(); fd.append('file', file);
       const b = $(btn); b.disabled = true; const label = b.textContent; b.textContent = 'A processar… (pode demorar)';
       try { await done(await api(url, { method: 'POST', body: fd })); } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = label; }
@@ -135,6 +150,16 @@ export default async function maintenance({ live }) {
   $('#bBackup').onclick = () => { download('/api/backup'); toast('A cópia de segurança vai ser descarregada. Guarde o ficheiro num local seguro.'); setTimeout(refresh, 4000); };
   filePick('#bRestore', '#restorePick', { title: 'Restaurar esta cópia?', text: (f) => `A biblioteca atual será substituída pela cópia “${f.name}”. A biblioteca atual fica guardada numa pasta à parte. Não feche a aplicação durante o restauro.`, ok: 'Restaurar cópia' }, '/restore',
     (r) => { toast(`Cópia restaurada: ${plural(r.documents, 'documento', 'documentos')}.${r.missingFiles ? ` Atenção: faltam ${r.missingFiles} ficheiros na cópia.` : ''}`, !!r.missingFiles); location.hash = '#/'; location.reload(); });
+  const mergeMsg = (r) => {
+    const partes = [plural(r.imported, 'documento novo', 'documentos novos'), r.alreadyHad ? plural(r.alreadyHad, 'já existia', 'já existiam') : '', r.annotations ? plural(r.annotations, 'excerto ou nota', 'excertos e notas') : '', r.drawings ? plural(r.drawings, 'desenho', 'desenhos') : '', r.collections ? plural(r.collections, 'coleção nova', 'coleções novas') : '', r.deadlines ? plural(r.deadlines, 'prazo novo', 'prazos novos') : '', r.errors.length ? plural(r.errors.length, 'com problemas', 'com problemas') : ''].filter(Boolean);
+    toast('Juntado: ' + partes.join(', ') + '.', !!r.errors.length);
+  };
+  filePick('#bMerge', '#mergePick', { title: 'Juntar esta cópia?', text: (f) => `Os documentos da cópia “${f.name}” que ainda não existem na sua biblioteca vão ser acrescentados, com as notas, os excertos, os desenhos, os favoritos, as coleções e os prazos. Nada do que já tem é substituído.`, ok: 'Juntar', danger: false }, '/merge', (r) => { mergeMsg(r); refresh(); });
+  $('#abMerge').onclick = async () => {
+    if (!(await confirmDlg('Juntar da pasta de cópias?', `O que falta na sua biblioteca vai ser acrescentado a partir da versão mais recente guardada em “${ab.folder}”. Nada do que já tem é substituído.`, 'Juntar', false))) return;
+    const b = $('#abMerge'); b.disabled = true; b.textContent = 'A juntar… (pode demorar)';
+    try { mergeMsg(await api('/merge-folder', jsonOpts('POST', { folder: ab.folder }))); refresh(); } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = 'Juntar a partir desta pasta…'; }
+  };
   filePick('#bPkg', '#pkgPick', null, '/share/import', (r) => {
     toast(`${plural(r.imported, 'documento importado', 'documentos importados')}${r.skipped ? `, ${plural(r.skipped, 'já existia', 'já existiam')}` : ''}${r.errors.length ? `, ${plural(r.errors.length, 'com problemas', 'com problemas')}` : ''}.`, !!r.errors.length);
     if (r.collection) location.hash = '#/library?collection=' + r.collection.id; else refresh();

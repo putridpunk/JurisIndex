@@ -887,3 +887,6 @@ html[data-side='hidden'] .sidebar { display: none; }
 
 .pdfv-find { flex-wrap: wrap; }
 .pdfv-count { overflow-wrap: anywhere; }
+
+.passos { margin: 8px 0 12px; padding-left: 1.5em; line-height: 1.5; }
+.passos li { margin: 6px 0; }

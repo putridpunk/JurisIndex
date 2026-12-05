@@ -1045,3 +1045,21 @@ test('interface: o nome da app leva ao painel (sem botão «Painel») e o menu e
   assert.equal(await page.locator('.sidebar').isVisible(), true);
   await page.close();
 });
+
+test('interface: «Juntar à minha biblioteca» acrescenta o que falta de uma cópia, sem repetir, e o cartão «Levar a biblioteca» aparece', { skip, timeout: 90000 }, async () => {
+  const page = await ctx.newPage();
+  const zip = Buffer.from(await (await fetch(base + '/api/backup')).arrayBuffer());
+  const antes = (await (await fetch(base + '/api/search?q=&pageSize=100')).json()).total;
+  await page.goto(`${base}/#/manutencao`);
+  await page.waitForSelector('#trocar');
+  assert.match(await page.textContent('#trocar'), /Juntar à minha biblioteca/);
+  await page.setInputFiles('#mergePick', { name: 'copia.zip', mimeType: 'application/zip', buffer: zip });
+  await page.waitForSelector('dialog[open] button[value="ok"]', { timeout: 10000 });
+  assert.match(await page.textContent('dialog[open]'), /Nada do que já tem é substituído/);
+  assert.equal(await page.locator('dialog[open] button.danger').count(), 0, 'juntar não é uma ação destrutiva');
+  await page.click('dialog[open] button[value="ok"]');
+  await page.waitForSelector('.toast', { timeout: 20000 });
+  assert.match(await page.textContent('.toast'), /Juntado: 0 documentos novos, \d+ já existiam|Juntado: 0 documentos novos, 1 já existia/);
+  assert.equal((await (await fetch(base + '/api/search?q=&pageSize=100')).json()).total, antes, 'nada se repetiu');
+  await page.close();
+});
