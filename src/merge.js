@@ -54,7 +54,9 @@ export async function mergeLibrary({ dbSrc, filesSrc, cleanMeta }) {
         const n = Math.max(0, Number(d.page_count) || 0);
         let pages = Array.from({ length: n }, () => '');
         const lo = d.id * PAGE_BASE;
-        for (const r of safe(() => src.prepare('SELECT rowid - ? AS page, content FROM search_pages WHERE rowid BETWEEN ? AND ?').all(lo, lo + 1, lo + PAGE_BASE - 1), [])) {
+        const rowsOf = () => safe(() => src.prepare('SELECT id - ? AS page, c0 AS content FROM search_pages_content WHERE id BETWEEN ? AND ?').all(lo, lo + 1, lo + PAGE_BASE - 1), null)
+          ?? safe(() => src.prepare('SELECT rowid - ? AS page, content FROM search_pages WHERE rowid BETWEEN ? AND ?').all(lo, lo + 1, lo + PAGE_BASE - 1), []);
+        for (const r of rowsOf()) {
           if (r.page >= 1 && r.page <= n) pages[r.page - 1] = r.content;
         }
         let paged = !!d.paged, ocrStatus = String(d.ocr_status || '');

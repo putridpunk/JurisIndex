@@ -380,7 +380,8 @@ const rowsToDocs = (rows) => {
 /* ---------- texto por páginas, identificadores jurídicos, índice de metadados ---------- */
 function writePages(id, pages) {
   const lo = id * PAGE_BASE;
-  db.prepare('DELETE FROM search_pages WHERE rowid BETWEEN ? AND ?').run(lo, lo + PAGE_BASE - 1);
+  // consultar a tabela de conteúdo do FTS5 (indexada) é muito mais rápido do que um intervalo de rowid na tabela virtual, que a lê toda
+  if (db.prepare('SELECT 1 FROM search_pages_content WHERE id BETWEEN ? AND ? LIMIT 1').get(lo, lo + PAGE_BASE - 1)) db.prepare('DELETE FROM search_pages WHERE rowid BETWEEN ? AND ?').run(lo, lo + PAGE_BASE - 1);
   const ins = db.prepare('INSERT INTO search_pages (rowid, content) VALUES (?, ?)');
   const max = PAGE_BASE - 1;
   const list = pages.length > max ? [...pages.slice(0, max - 1), pages.slice(max - 1).join('\n\n')] : pages;
@@ -391,7 +392,7 @@ export function getPages(id) {
   const lo = id * PAGE_BASE;
   const n = db.prepare('SELECT page_count FROM documents WHERE id = ?').get(id)?.page_count ?? 0;
   const out = Array.from({ length: n }, () => '');
-  for (const r of db.prepare('SELECT rowid - ? AS page, content FROM search_pages WHERE rowid BETWEEN ? AND ?').all(lo, lo + 1, lo + PAGE_BASE - 1)) {
+  for (const r of db.prepare('SELECT id - ? AS page, c0 AS content FROM search_pages_content WHERE id BETWEEN ? AND ?').all(lo, lo + 1, lo + PAGE_BASE - 1)) {
     if (r.page >= 1 && r.page <= n) out[r.page - 1] = r.content;
   }
   return out;
