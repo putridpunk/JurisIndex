@@ -407,7 +407,10 @@ export function mountExtra2(app, c) {
     try { await downloadInstaller({ url: info.installerUrl, sha256: info.installerSha256, dest: file }); } catch (e) { await rm(file); throw httpErr(422, ptError(e, 'Não foi possível descarregar a atualização.')); }
     res.json({ ok: true, version: info.latest });
     // espera que este processo termine e só então abre o instalador (que recusa correr com a aplicação aberta)
-    const cmd = `Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3; Start-Process -FilePath '${file.replace(/'/g, "''")}'`;
+    const q = file.replace(/'/g, "''");
+    // se o instalador não abrir, avisa e mostra o ficheiro descarregado (senão a aplicação fechava-se sem dizer nada)
+    const aviso = "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show('Não foi possível abrir o instalador da atualização. Abra-o à mão: vai aparecer a pasta com o ficheiro «JurisIndex-Setup». Os seus documentos não foram tocados.', 'JurisIndex'); Start-Process explorer.exe -ArgumentList ('/select,\"' + $f + '\"')";
+    const cmd = `$f = '${q}'; Wait-Process -Id ${process.pid} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3; $ok = $true; try { Start-Process -FilePath $f -ErrorAction Stop } catch { $ok = $false }; if ($ok) { Start-Sleep -Seconds 8; if (-not (Get-Process -Name 'JurisIndex-Setup*' -ErrorAction SilentlyContinue)) { $ok = $false } }; if (-not $ok) { ${aviso} }`;
     // «cmd /c start» dá ao PowerShell a sua própria consola: sem isto ele morria junto com este processo e o instalador nunca abria
     const enc = Buffer.from(cmd, 'utf16le').toString('base64');
     spawnSync('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell.exe', '-NoProfile', '-EncodedCommand', enc], { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });

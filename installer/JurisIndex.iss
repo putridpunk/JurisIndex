@@ -2,7 +2,7 @@
 ; Compilar com installer\build.ps1 (que prepara a pasta build\stage e chama o ISCC).
 
 #ifndef AppVersion
-  #define AppVersion "1.1.4"
+  #define AppVersion "1.1.5"
 #endif
 #define AppName "JurisIndex"
 
