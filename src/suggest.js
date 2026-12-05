@@ -21,13 +21,16 @@ const STOP = STOPWORDS;
 const iso = (y, m, d) =>
   [String(y), m && String(m).padStart(2, '0'), d && String(d).padStart(2, '0')].filter(Boolean).join('-');
 
+/** O dia existe no calendário (não há 31 de fevereiro nem dia 45). */
+const realDay = (y, m, d) => { const t = new Date(Date.UTC(+y, +m - 1, +d)); return t.getUTCFullYear() === +y && t.getUTCMonth() === +m - 1 && t.getUTCDate() === +d; };
+
 function findDate(text) {
   let m = /\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-]((?:19|20)\d{2})\b/.exec(text);
-  if (m && +m[2] <= 12 && +m[1] <= 31) return iso(m[3], m[2], m[1]);
+  if (m && realDay(m[3], m[2], m[1])) return iso(m[3], m[2], m[1]);
   m = /\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b/.exec(text);
-  if (m) return iso(m[1], m[2], m[3]);
+  if (m && realDay(m[1], m[2], m[3])) return iso(m[1], m[2], m[3]);
   m = /\b(\d{1,2})\s+de\s+([a-zçãé]+)\s+de\s+((?:19|20)\d{2})\b/i.exec(text);
-  if (m && MONTHS[norm(m[2])]) return iso(m[3], MONTHS[norm(m[2])], m[1]);
+  if (m && MONTHS[norm(m[2])] && realDay(m[3], MONTHS[norm(m[2])], m[1])) return iso(m[3], MONTHS[norm(m[2])], m[1]);
   m = /\b([a-zçãé]+)\s+(?:de\s+)?((?:19|20)\d{2})\b/i.exec(text);
   if (m && MONTHS[norm(m[1])]) return iso(m[2], MONTHS[norm(m[1])]);
   // um ano solto só conta se estiver sozinho na linha, depois de ©/edição ou entre vírgula/parêntese («Revista X, 2023»); «de 1963» e «em 1966» são anos citados
