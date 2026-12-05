@@ -25,6 +25,7 @@ export const db = new Proxy({}, {
 });
 function openConn(file) {
   const c = new DatabaseSync(file);
+  c.function('jnorm', { deterministic: true }, (v) => norm(v ?? '')); // ordenação sem maiúsculas nem acentos
   c.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   return c;
 }
@@ -621,8 +622,8 @@ const SORT_NAMES =['title', 'author', 'nature', 'date', 'added'];
 const keyExpr = (sort, dir) =>
   ({
     title: 'd.title_sort',
-    author: 'd.author COLLATE NOCASE',
-    nature: 'd.nature COLLATE NOCASE',
+    author: 'jnorm(d.author)',
+    nature: 'jnorm(d.nature)',
     added: 'd.created_at',
     // sem data fica sempre no fim
     date: `CASE WHEN d.doc_date = '' THEN '${dir === 'DESC' ? '' : 'zzzz'}' ELSE d.doc_date END`,
