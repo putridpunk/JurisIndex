@@ -108,6 +108,13 @@ async function createWindow() {
     width: Math.min(saved?.width || 1280, Math.max(900, wa.width)), height: Math.min(saved?.height || 860, Math.max(600, wa.height)), ...(saved && 'x' in saved ? { x: saved.x, y: saved.y } : {}), minWidth: 900, minHeight: 600, title: 'JurisIndex', icon: iconPath(), backgroundColor: '#ffffff', show: false,
     webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  // com o ecrã ampliado o Windows arredonda o tamanho ao criar a janela e ela crescia uns pixéis a cada abertura: repõe os limites exatos
+  if (saved && 'x' in saved && !saved.maximized) {
+    const want = { x: saved.x, y: saved.y, width: saved.width, height: saved.height };
+    win.setBounds(want);
+    const got = win.getBounds(); // o arredondamento pode deixar sobrar 1 ou 2 pixéis: compensa uma vez
+    if (got.width !== want.width || got.height !== want.height) win.setBounds({ ...want, width: want.width - (got.width - want.width), height: want.height - (got.height - want.height) });
+  }
   if (saved?.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   let stateTimer = 0;

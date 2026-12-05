@@ -41,13 +41,13 @@ export async function mountPdfViewer(host, opts) {
   bar.setAttribute('aria-label', 'Controlos do documento');
   bar.innerHTML = `
     <button type="button" class="btn sm" data-a="thumbs" aria-pressed="false">Miniaturas</button>
-    <button type="button" class="btn sm" data-a="prev">Página anterior</button>
+    <button type="button" class="btn sm" data-a="prev" aria-label="Página anterior" title="Página anterior">‹</button>
     <label class="pdfv-page">Página <input type="text" inputmode="numeric" data-a="page" value="1" aria-label="Número da página"> de ${pdf.numPages}</label>
-    <button type="button" class="btn sm" data-a="next">Página seguinte</button>
-    <button type="button" class="btn sm" data-a="out">Reduzir</button><output data-a="zoom">100%</output><button type="button" class="btn sm" data-a="in">Aumentar</button>
-    <button type="button" class="btn sm" data-a="fit">Ajustar à largura</button>
-    <form class="pdfv-find" data-a="find"><label class="sr" for="pdfq">Procurar neste documento</label><input id="pdfq" type="search" placeholder="Procurar neste documento" autocomplete="off">
-      <button class="btn sm">Procurar</button><button type="button" class="btn sm" data-a="mprev" disabled>Anterior</button><button type="button" class="btn sm" data-a="mnext" disabled>Seguinte</button><span class="pdfv-count" aria-live="polite" data-a="count"></span></form>
+    <button type="button" class="btn sm" data-a="next" aria-label="Página seguinte" title="Página seguinte">›</button>
+    <button type="button" class="btn sm" data-a="out" aria-label="Reduzir" title="Reduzir">−</button><output data-a="zoom">100%</output><button type="button" class="btn sm" data-a="in" aria-label="Aumentar" title="Aumentar">+</button>
+    <button type="button" class="btn sm" data-a="fit" title="Ajustar à largura">Ajustar</button>
+    <form class="pdfv-find" data-a="find"><label class="sr" for="pdfq">Procurar neste documento</label><input id="pdfq" type="search" placeholder="Procurar no documento" autocomplete="off">
+      <button class="btn sm">Procurar</button><button type="button" class="btn sm" data-a="mprev" aria-label="Resultado anterior" title="Resultado anterior" disabled>‹</button><button type="button" class="btn sm" data-a="mnext" aria-label="Resultado seguinte" title="Resultado seguinte" disabled>›</button><span class="pdfv-count" aria-live="polite" data-a="count"></span></form>
     <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button>
     <button type="button" class="btn sm" data-a="more" aria-expanded="false" aria-controls="pdfmore">Mais</button>
     <div class="pdfv-more" id="pdfmore" hidden>

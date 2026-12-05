@@ -881,3 +881,6 @@ html[data-side='hidden'] .sidebar { display: none; }
 /* barra do leitor de PDF: as ferramentas menos usadas ficam num painel «Mais» */
 .pdfv-more { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding-top: 6px; border-top: 1px solid var(--line); }
 .pdfv-more[hidden] { display: none; }
+.pdfv-bar [data-a=prev], .pdfv-bar [data-a=next], .pdfv-bar [data-a=in], .pdfv-bar [data-a=out], .pdfv-bar [data-a=mprev], .pdfv-bar [data-a=mnext] { min-width: 38px; padding-inline: 8px; font-weight: 700; }
+.pdfv-bar input[type=search] { width: 13em; min-width: 0; flex: 1 1 8em; }
+.pdfv-find { flex: 1 1 18em; }
