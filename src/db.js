@@ -593,7 +593,7 @@ export const findByHash = (sha) =>
 /** Pré-verificação barata (nome + tamanho) para não reenviar ficheiros já importados. */
 export function knownFiles(list) {
   const st = db.prepare("SELECT 1 FROM documents WHERE file_name = ? AND size = ? AND deleted_at = '' LIMIT 1");
-  return list.map((f) => !!st.get(String(f.name), Number(f.size)));
+  return list.map((f) => Number.isFinite(Number(f?.size)) && !!f?.name && !!st.get(String(f.name), Number(f.size))); // entradas inválidas contam como desconhecidas
 }
 
 /* ---------- pesquisa ---------- */
@@ -1204,9 +1204,12 @@ export const listCollections = () =>
      LEFT JOIN collection_docs cd ON cd.collection_id = c.id LEFT JOIN documents d ON d.id = cd.doc_id AND d.deleted_at = ''
      GROUP BY c.id ORDER BY c.name COLLATE NOCASE`).all();
 export const getCollection = (id) => db.prepare('SELECT id, name, description FROM collections WHERE id = ?').get(id) ?? null;
+/** O índice único da base só ignora maiúsculas ASCII; «Ações» e «ações» também são o mesmo nome. */
+const collectionNameTaken = (name, exceptId = 0) => db.prepare('SELECT id, name FROM collections').all().some((c) => c.id !== exceptId && norm(c.name) === norm(name));
 export function createCollection(name, description = '') {
   name = String(name ?? '').trim().slice(0, 120);
   if (!name) throw new Error('Indique o nome da coleção.');
+  if (collectionNameTaken(name)) throw new Error('Já existe uma coleção com esse nome.');
   try {
     return Number(db.prepare('INSERT INTO collections (name, description, created_at) VALUES (?,?,?)').run(name, String(description).slice(0, 1000), now()).lastInsertRowid);
   } catch {
@@ -1216,6 +1219,7 @@ export function createCollection(name, description = '') {
 export function updateCollection(id, name, description = '') {
   name = String(name ?? '').trim().slice(0, 120);
   if (!name) throw new Error('Indique o nome da coleção.');
+  if (collectionNameTaken(name, Number(id))) throw new Error('Já existe uma coleção com esse nome.');
   try {
     return Number(db.prepare('UPDATE collections SET name = ?, description = ? WHERE id = ?').run(name, String(description).slice(0, 1000), id).changes);
   } catch {
@@ -1224,8 +1228,8 @@ export function updateCollection(id, name, description = '') {
 }
 export const deleteCollection = (id) => Number(db.prepare('DELETE FROM collections WHERE id = ?').run(id).changes);
 export function addToCollection(id, docIds) {
-  const st = db.prepare('INSERT OR IGNORE INTO collection_docs (collection_id, doc_id, added_at) VALUES (?,?,?)');
-  return tx(() => docIds.reduce((n, d) => n + Number(st.run(id, d, now()).changes), 0));
+  const st = db.prepare('INSERT OR IGNORE INTO collection_docs (collection_id, doc_id, added_at) SELECT ?, id, ? FROM documents WHERE id = ?'); // ignora documentos que não existem
+  return tx(() => docIds.reduce((n, d) => n + Number(st.run(id, now(), d).changes), 0));
 }
 export function removeFromCollection(id, docIds) {
   const st = db.prepare('DELETE FROM collection_docs WHERE collection_id = ? AND doc_id = ?');
@@ -1470,9 +1474,10 @@ function cleanDeadline(d) {
   const title = String(d.title ?? '').trim().slice(0, 200);
   const date = String(d.date ?? '');
   if (!title) throw new Error('Indique o que é o prazo.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date))) throw new Error('Indique uma data válida.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date)) || new Date(date).toISOString().slice(0, 10) !== date) throw new Error('Indique uma data válida.');
   return { title, date, kind: DEADLINE_KINDS.includes(d.kind) ? d.kind : 'prazo', note: String(d.note ?? '').trim().slice(0, 2000),
-    docId: Number(d.docId) || null, collectionId: Number(d.collectionId) || null, remind: Math.min(60, Math.max(0, parseInt(d.remindDays) || 0)) };
+    docId: db.prepare('SELECT 1 FROM documents WHERE id = ?').get(Number(d.docId)) ? Number(d.docId) : null,
+    collectionId: db.prepare('SELECT 1 FROM collections WHERE id = ?').get(Number(d.collectionId)) ? Number(d.collectionId) : null, remind: Math.min(60, Math.max(0, parseInt(d.remindDays) || 0)) };
 }
 export function addDeadline(d) {
   const c = cleanDeadline(d);

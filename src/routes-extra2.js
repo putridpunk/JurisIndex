@@ -61,7 +61,17 @@ export function mountExtra2(app, c) {
   /* ---------- calendário (.ics) e avisos do Windows ---------- */
   const BS = String.fromCharCode(92), CRLF = String.fromCharCode(13, 10);
   const icsText = (v) => String(v ?? '').split(BS).join(BS + BS).replaceAll(';', BS + ';').replaceAll(',', BS + ',').replace(/\r?\n/g, BS + 'n');
-  const icsFold = (line) => { const out = []; let l = line; while (l.length > 73) { out.push(l.slice(0, 73)); l = ' ' + l.slice(73); } out.push(l); return out.join(CRLF); };
+  // RFC 5545: no máximo 75 octetos por linha (e não 75 caracteres: as letras acentuadas ocupam dois); nunca parte uma letra ao meio
+  const icsFold = (line) => {
+    const out = []; let cur = '', bytes = 0;
+    for (const ch of line) {
+      const n = Buffer.byteLength(ch);
+      if (bytes + n > 75) { out.push(cur); cur = ' '; bytes = 1; }
+      cur += ch; bytes += n;
+    }
+    out.push(cur);
+    return out.join(CRLF);
+  };
   app.get('/api/deadlines.ics', (req, res) => {
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//JurisIndex//Prazos//PT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Prazos JurisIndex'];
