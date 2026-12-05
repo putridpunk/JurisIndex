@@ -78,15 +78,44 @@ function guard(contents) {
   });
 }
 
+// Tamanho, posição e «maximizada» ficam guardados ao lado da biblioteca e voltam na vez seguinte.
+const STATE = path.join(DATA || path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '.', 'AppData', 'Local'), 'JurisIndex'), 'janela.json');
+function loadState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+    if (![s.width, s.height].every((n) => Number.isFinite(n) && n >= 300)) return null;
+    // só aproveita a posição se a janela ainda ficar, em boa parte, dentro de algum ecrã (o ecrã pode ter sido desligado)
+    const visible = Number.isFinite(s.x) && Number.isFinite(s.y) && screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return s.x + 100 < a.x + a.width && s.x + s.width - 100 > a.x && s.y >= a.y - 10 && s.y + 60 < a.y + a.height;
+    });
+    return { width: s.width, height: s.height, maximized: !!s.maximized, ...(visible ? { x: s.x, y: s.y } : {}) };
+  } catch { return null; }
+}
+function saveState(w) {
+  try {
+    if (!w || w.isDestroyed() || w.isMinimized() || w.isFullScreen()) return;
+    const b = w.isMaximized() ? (w.getNormalBounds?.() || w.getBounds()) : w.getBounds();
+    fs.mkdirSync(path.dirname(STATE), { recursive: true });
+    fs.writeFileSync(STATE, JSON.stringify({ ...b, maximized: w.isMaximized() }));
+  } catch { /* sem guardar */ }
+}
+
 async function createWindow() {
   const wa = screen.getPrimaryDisplay().workAreaSize;
+  const saved = loadState();
   win = new BrowserWindow({
-    width: Math.min(1280, wa.width), height: Math.min(860, wa.height), minWidth: 900, minHeight: 600, title: 'JurisIndex', icon: iconPath(), backgroundColor: '#ffffff', show: false,
+    width: Math.min(saved?.width || 1280, Math.max(900, wa.width)), height: Math.min(saved?.height || 860, Math.max(600, wa.height)), ...(saved && 'x' in saved ? { x: saved.x, y: saved.y } : {}), minWidth: 900, minHeight: 600, title: 'JurisIndex', icon: iconPath(), backgroundColor: '#ffffff', show: false,
     webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  if (saved?.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
+  let stateTimer = 0;
+  const later = () => { clearTimeout(stateTimer); stateTimer = setTimeout(() => saveState(win), 500); };
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, later);
   // ao fechar a janela principal, pergunta se há leituras de OCR por acabar (retomam quando a aplicação voltar a abrir)
   win.on('close', async (e) => {
+    saveState(win);
     if (quitting) return;
     e.preventDefault();
     let busy = 0;

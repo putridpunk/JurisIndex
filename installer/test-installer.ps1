@@ -60,6 +60,7 @@ Check (WaitFor { (Get-Process JurisIndex -ErrorAction SilentlyContinue | Where-O
 Check (-not (Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*JurisIndex*' })) 'não abriu nenhum navegador'
 Get-Process JurisIndex -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
 Check (WaitFor { -not (Ping) -and -not (Running) } 20) 'ao fechar a janela, a aplicação fecha-se'
+Check ((Test-Path "$data\janela.json") -and ((Get-Content "$data\janela.json" -Raw | ConvertFrom-Json).width -ge 900)) 'o tamanho da janela ficou guardado'
 $env:JURIS_SEM_JANELA = '1'
 
 Write-Host '5) Fecho automático quando ninguém usa a aplicação'

@@ -874,3 +874,6 @@ html[data-side='hidden'] .sidebar { display: none; }
 #topSearch { flex: 1 1 320px; min-width: 0; }
 #topSearch input { min-width: 200px; }
 @media (max-width: 700px) { .topbar { position: static; } }
+
+/* barra do leitor de PDF: o grupo «Página n de N» partilhava o nome com as folhas e ficava com fundo e sombra */
+.pdfv-bar .pdfv-page { position: static; background: none; box-shadow: none; }
