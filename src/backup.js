@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import * as store from './db.js';
 import { DATA_DIR, FILES_DIR, DB_FILE, TMP_DIR, db } from './db.js';
-import { mergeLibrary } from './merge.js';
+import { mergeLibrary, beginMerge, endMerge } from './merge.js';
 
 const MAX_UNZIPPED = 200 * 1024 ** 3; // salvaguarda contra "zip bombs"
 const stampOf = () => new Date().toISOString().replace(/[:.]/g, '-');
@@ -120,11 +120,13 @@ export async function restoreBackup(zipPath) {
 
 /** Junta à biblioteca atual o que falta de uma cópia .zip (não substitui nada). */
 export async function mergeFromZip(zipPath, { cleanMeta }) {
+  beginMerge();
   const stage = path.join(DATA_DIR, `_juntar-${stampOf()}`);
   try {
     await extractZip(zipPath, stage);
     return await mergeLibrary({ dbSrc: path.join(stage, 'jurisindex.db'), filesSrc: path.join(stage, 'files'), cleanMeta });
   } finally {
+    endMerge();
     await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -247,11 +249,13 @@ export async function mergeFromFolder(destRaw, { cleanMeta }) {
   const dest = path.resolve(String(destRaw ?? ''));
   const snaps = fs.existsSync(path.join(dest, 'db')) ? fs.readdirSync(path.join(dest, 'db')).filter((f) => f.endsWith('.db')).sort() : [];
   if (!snaps.length) throw new Error('Esta pasta não contém uma cópia de segurança do JurisIndex.');
+  beginMerge();
   const tmp = path.join(DATA_DIR, `_juntar-${stampOf()}.db`);
-  await fsp.copyFile(path.join(dest, 'db', snaps.at(-1)), tmp); // a cópia da pasta fica intacta; trabalha-se num ficheiro temporário
   try {
+    await fsp.copyFile(path.join(dest, 'db', snaps.at(-1)), tmp); // a cópia da pasta fica intacta; trabalha-se num ficheiro temporário
     return await mergeLibrary({ dbSrc: tmp, filesSrc: path.join(dest, 'files'), cleanMeta });
   } finally {
+    endMerge();
     await fsp.rm(tmp, { force: true }).catch(() => {});
   }
 }

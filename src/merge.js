@@ -13,6 +13,14 @@ import { FILES_DIR, PAGE_BASE } from './db.js';
 import { extractPool } from './pool.js';
 import { sha256File, rmFile, placeFile } from './ingest.js';
 
+/** Estado da junção em curso (para o ecrã mostrar «340 de 2000»). `phase`: 'ler' (a abrir a cópia) | 'juntar' | ''. */
+export const mergeStatus = { running: false, phase: '', done: 0, total: 0 };
+export function beginMerge() {
+  if (mergeStatus.running) throw new Error('Já está a decorrer uma junção. Espere que termine.');
+  Object.assign(mergeStatus, { running: true, phase: 'ler', done: 0, total: 0 });
+}
+export const endMerge = () => Object.assign(mergeStatus, { running: false, phase: '' });
+
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
 export async function mergeLibrary({ dbSrc, filesSrc, cleanMeta }) {
@@ -29,7 +37,9 @@ export async function mergeLibrary({ dbSrc, filesSrc, cleanMeta }) {
   const fresh = new Set(); // ids novos nesta biblioteca
   try {
     const docs = src.prepare("SELECT * FROM documents WHERE deleted_at IS NULL OR deleted_at = '' ORDER BY id").all();
+    Object.assign(mergeStatus, { running: true, phase: 'juntar', done: 0, total: docs.length });
     for (const d of docs) {
+      mergeStatus.done++;
       const file = path.join(filesSrc, String(d.stored_name));
       try {
         if (!fs.existsSync(file)) throw new Error('O ficheiro não está na cópia.');

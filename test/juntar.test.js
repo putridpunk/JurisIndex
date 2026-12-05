@@ -106,3 +106,16 @@ test('juntar a partir de uma pasta de cópias incrementais; recusa ficheiros e p
     assert.equal((await mergeZip(Buffer.from('isto não é um zip'))).status, 422);
   } finally { fs.rmSync(dest, { recursive: true, force: true }); }
 });
+
+test('cópias grandes: o limite de 100 MB dos documentos não se aplica a «Restaurar» nem a «Juntar», e o estado da junção fica livre no fim', async () => {
+  const grande = Buffer.alloc(101 * 1024 * 1024, 1); // maior do que o limite de um documento
+  for (const url of ['/api/merge', '/api/restore']) {
+    const fd = new FormData(); fd.append('file', new Blob([grande]), 'copia.zip');
+    const r = await j(url, { method: 'POST', body: fd });
+    assert.equal(r.status, 422, url);
+    assert.doesNotMatch(String(r.body?.error), /excede o limite/, url + ': foi lido, e recusado por não ser uma cópia');
+  }
+  const st = (await j('/api/merge/status')).body;
+  assert.equal(st.running, false);
+  assert.equal(st.phase, '');
+});

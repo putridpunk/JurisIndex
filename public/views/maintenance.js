@@ -143,22 +143,31 @@ export default async function maintenance({ live }) {
       if (!file || (ask && !(await confirmDlg(ask.title, ask.text(file), ask.ok, ask.danger ?? true)))) return;
       const fd = new FormData(); fd.append('file', file);
       const b = $(btn); b.disabled = true; const label = b.textContent; b.textContent = 'A processar… (pode demorar)';
-      try { await done(await api(url, { method: 'POST', body: fd })); } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = label; }
+      const stop = ask?.progress ? ask.progress(b) : () => {};
+      try { await done(await api(url, { method: 'POST', body: fd })); stop(); } catch (err) { stop(); toast(err.message, true); b.disabled = false; b.textContent = label; }
     };
   };
 
   $('#bBackup').onclick = () => { download('/api/backup'); toast('A cópia de segurança vai ser descarregada. Guarde o ficheiro num local seguro.'); setTimeout(refresh, 4000); };
   filePick('#bRestore', '#restorePick', { title: 'Restaurar esta cópia?', text: (f) => `A biblioteca atual será substituída pela cópia “${f.name}”. A biblioteca atual fica guardada numa pasta à parte. Não feche a aplicação durante o restauro.`, ok: 'Restaurar cópia' }, '/restore',
     (r) => { toast(`Cópia restaurada: ${plural(r.documents, 'documento', 'documentos')}.${r.missingFiles ? ` Atenção: faltam ${r.missingFiles} ficheiros na cópia.` : ''}`, !!r.missingFiles); location.hash = '#/'; location.reload(); });
+  /** Enquanto junta, o botão mostra o andamento («340 de 2000»); a junção de uma biblioteca grande demora minutos. */
+  const mergeProgress = (b) => {
+    const label = b.textContent;
+    const tick = async () => { try { const s = await api('/merge/status'); if (s.running) b.textContent = s.phase === 'juntar' && s.total ? `A juntar… ${s.done} de ${s.total}` : 'A abrir a cópia…'; } catch { /* sem andamento */ } };
+    const t = setInterval(tick, 1000);
+    return () => { clearInterval(t); b.textContent = label; };
+  };
   const mergeMsg = (r) => {
     const partes = [plural(r.imported, 'documento novo', 'documentos novos'), r.alreadyHad ? plural(r.alreadyHad, 'já existia', 'já existiam') : '', r.annotations ? plural(r.annotations, 'excerto ou nota', 'excertos e notas') : '', r.drawings ? plural(r.drawings, 'desenho', 'desenhos') : '', r.collections ? plural(r.collections, 'coleção nova', 'coleções novas') : '', r.deadlines ? plural(r.deadlines, 'prazo novo', 'prazos novos') : '', r.errors.length ? plural(r.errors.length, 'com problemas', 'com problemas') : ''].filter(Boolean);
     toast('Juntado: ' + partes.join(', ') + '.', !!r.errors.length);
   };
-  filePick('#bMerge', '#mergePick', { title: 'Juntar esta cópia?', text: (f) => `Os documentos da cópia “${f.name}” que ainda não existem na sua biblioteca vão ser acrescentados, com as notas, os excertos, os desenhos, os favoritos, as coleções e os prazos. Nada do que já tem é substituído.`, ok: 'Juntar', danger: false }, '/merge', (r) => { mergeMsg(r); refresh(); });
+  filePick('#bMerge', '#mergePick', { title: 'Juntar esta cópia?', text: (f) => `Os documentos da cópia “${f.name}” que ainda não existem na sua biblioteca vão ser acrescentados, com as notas, os excertos, os desenhos, os favoritos, as coleções e os prazos. Nada do que já tem é substituído.`, ok: 'Juntar', danger: false, progress: mergeProgress }, '/merge', (r) => { mergeMsg(r); refresh(); });
   $('#abMerge').onclick = async () => {
     if (!(await confirmDlg('Juntar da pasta de cópias?', `O que falta na sua biblioteca vai ser acrescentado a partir da versão mais recente guardada em “${ab.folder}”. Nada do que já tem é substituído.`, 'Juntar', false))) return;
     const b = $('#abMerge'); b.disabled = true; b.textContent = 'A juntar… (pode demorar)';
-    try { mergeMsg(await api('/merge-folder', jsonOpts('POST', { folder: ab.folder }))); refresh(); } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = 'Juntar a partir desta pasta…'; }
+    const stop = mergeProgress(b);
+    try { mergeMsg(await api('/merge-folder', jsonOpts('POST', { folder: ab.folder }))); stop(); refresh(); } catch (e) { stop(); toast(e.message, true); b.disabled = false; b.textContent = 'Juntar a partir desta pasta…'; }
   };
   filePick('#bPkg', '#pkgPick', null, '/share/import', (r) => {
     toast(`${plural(r.imported, 'documento importado', 'documentos importados')}${r.skipped ? `, ${plural(r.skipped, 'já existia', 'já existiam')}` : ''}${r.errors.length ? `, ${plural(r.errors.length, 'com problemas', 'com problemas')}` : ''}.`, !!r.errors.length);

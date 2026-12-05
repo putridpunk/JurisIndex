@@ -46,6 +46,8 @@ app.use((req, res, next) => {
 const IS_MAIN = process.argv[1] === fileURLToPath(import.meta.url);
 
 const upload = multer({ dest: TMP_DIR, limits: { fileSize: MAX_MB * 1024 * 1024, files: 50 } });
+/** Cópias de segurança (.zip) levam a biblioteca inteira: passam muito dos 100 MB de um documento. Vão para o disco, não para a memória. */
+const uploadBackup = multer({ dest: TMP_DIR, limits: { fileSize: 200 * 1024 ** 3, files: 1 } });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 const rm = rmFile;
@@ -595,7 +597,7 @@ app.get(
 app.post(
   '/api/restore',
   requireLocal,
-  upload.single('file'),
+  uploadBackup.single('file'),
   wrap(async (req, res) => {
     if (!req.file) throw httpErr(400, 'Nenhum ficheiro recebido.');
     try {
@@ -621,7 +623,7 @@ app.put('/api/watch', requireLocal, wrap(async (req, res) => {
 }));
 app.post('/api/watch/scan', requireLocal, wrap(async (req, res) => res.json(await scanOnce(cleanMeta))));
 
-mountExtra(app, { wrap, httpErr, idParam, idList, requireLocal, tryMsg, cleanMeta, searchParams, upload, processUpload, processUploadMany, rm, contentDisposition, activity, isMain: IS_MAIN });
+mountExtra(app, { wrap, httpErr, idParam, idList, requireLocal, tryMsg, cleanMeta, searchParams, upload, uploadBackup, processUpload, processUploadMany, rm, contentDisposition, activity, isMain: IS_MAIN });
 
 /* o visualizador de PDF do browser (pdf.js) vem da pasta de dependências, não de um servidor externo */
 app.use('/vendor/pdfjs', express.static(fileURLToPath(new URL('../node_modules/pdfjs-dist', import.meta.url)), { maxAge: '7d', fallthrough: false }));
