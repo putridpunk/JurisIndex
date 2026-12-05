@@ -48,14 +48,17 @@ export async function mountPdfViewer(host, opts) {
     <button type="button" class="btn sm" data-a="fit">Ajustar à largura</button>
     <form class="pdfv-find" data-a="find"><label class="sr" for="pdfq">Procurar neste documento</label><input id="pdfq" type="search" placeholder="Procurar neste documento" autocomplete="off">
       <button class="btn sm">Procurar</button><button type="button" class="btn sm" data-a="mprev" disabled>Anterior</button><button type="button" class="btn sm" data-a="mnext" disabled>Seguinte</button><span class="pdfv-count" aria-live="polite" data-a="count"></span></form>
-    <span class="pdfv-hl"><label class="sr" for="pdfcolor">Categoria do realce</label><select id="pdfcolor" data-a="color">${Object.keys(COLORS).map((c) => `<option value="${c}">${CATS[c]}</option>`).join('')}</select>
-      <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button>
+    <button type="button" class="btn sm primary" data-a="hl" disabled>Realçar seleção</button>
+    <button type="button" class="btn sm" data-a="more" aria-expanded="false" aria-controls="pdfmore">Mais</button>
+    <div class="pdfv-more" id="pdfmore" hidden>
+    <span class="pdfv-hl"><label for="pdfcolor">Categoria do realce</label><select id="pdfcolor" data-a="color">${Object.keys(COLORS).map((c) => `<option value="${c}">${CATS[c]}</option>`).join('')}</select>
       <label class="sr" for="pdfhlf">Mostrar realces</label><select id="pdfhlf" data-a="hlfilter"><option value="">Todos os realces</option>${Object.keys(COLORS).map((c) => `<option value="${c}">Só: ${CATS[c]}</option>`).join('')}</select></span>
     <span class="pdfv-pen"><button type="button" class="btn sm" data-a="pen" aria-pressed="false">Desenhar</button>
       <label class="sr" for="pencolor">Cor da caneta</label><select id="pencolor" data-a="pencolor" hidden>${Object.keys(PEN).map((c) => `<option>${c}</option>`).join('')}</select>
       <label class="sr" for="penwidth">Espessura</label><select id="penwidth" data-a="penwidth" hidden><option value="fina">fina</option><option value="media" selected>média</option><option value="grossa">grossa</option></select>
       <button type="button" class="btn sm" data-a="eraser" aria-pressed="false" hidden>Borracha</button>
-      <button type="button" class="btn sm" data-a="undo" hidden disabled>Desfazer traço</button></span>`;
+      <button type="button" class="btn sm" data-a="undo" hidden disabled>Desfazer traço</button></span>
+    </div>`;
   const body = el('div', 'pdfv-body');
   const thumbs = el('div', 'pdfv-thumbs');
   thumbs.hidden = true;
@@ -406,6 +409,12 @@ export async function mountPdfViewer(host, opts) {
     e.target.setAttribute('aria-pressed', String(!thumbs.hidden));
     if (!thumbs.hidden && !thumbsBuilt) buildThumbs();
     if (fit) setZoom(0, true);
+  };
+  q('more').onclick = () => {
+    const open = bar.querySelector('#pdfmore').hidden;
+    bar.querySelector('#pdfmore').hidden = !open;
+    q('more').setAttribute('aria-expanded', String(open));
+    q('more').textContent = open ? 'Menos' : 'Mais';
   };
   q('pen').onclick = () => { tool = tool ? '' : 'pen'; syncTool(); };
   q('eraser').onclick = () => { tool = tool === 'eraser' ? 'pen' : 'eraser'; syncTool(); };

@@ -877,3 +877,7 @@ html[data-side='hidden'] .sidebar { display: none; }
 
 /* barra do leitor de PDF: o grupo «Página n de N» partilhava o nome com as folhas e ficava com fundo e sombra */
 .pdfv-bar .pdfv-page { position: static; background: none; box-shadow: none; }
+
+/* barra do leitor de PDF: as ferramentas menos usadas ficam num painel «Mais» */
+.pdfv-more { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding-top: 6px; border-top: 1px solid var(--line); }
+.pdfv-more[hidden] { display: none; }

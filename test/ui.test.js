@@ -86,6 +86,7 @@ test('interface: desenhar à mão livre num PDF guarda o traço, mantém-no ao r
   const page = await ctx.newPage();
   await page.goto(`${base}/#/doc/${doc.id}`);
   await page.waitForSelector('.pdfv-page canvas', { timeout: 20000 });
+  await page.click('[data-a="more"]');
   await page.click('[data-a="pen"]');
   assert.equal(await page.getAttribute('[data-a="pen"]', 'aria-pressed'), 'true');
   const box = await (await page.$('.pdfv-draw.on')).boundingBox();
@@ -104,6 +105,7 @@ test('interface: desenhar à mão livre num PDF guarda o traço, mantém-no ao r
   await page.reload();
   await page.waitForSelector('.pdfv-draw polyline', { timeout: 20000 });
   // borracha apaga
+  await page.click('[data-a="more"]');
   await page.click('[data-a="pen"]');
   await page.click('[data-a="eraser"]');
   const eb = await (await page.$('.pdfv-draw')).boundingBox();
