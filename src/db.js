@@ -647,7 +647,8 @@ export function search(p = {}) {
     sargs.push(`{${cols}} : (${fieldTok[k].join(' AND ')})`);
   }
   for (const t of fieldTok.content) {
-    sets.push('SELECT rowid / 100000 AS id FROM search_pages WHERE search_pages MATCH ?');
+    // DISTINCT: sem ele, uma palavra que aparece em várias páginas devolvia o mesmo documento uma vez por página
+    sets.push('SELECT DISTINCT rowid / 100000 AS id FROM search_pages WHERE search_pages MATCH ?');
     sargs.push(t);
   }
   const useFts = sets.length > 0;
@@ -680,8 +681,8 @@ export function search(p = {}) {
     where.push('EXISTS (SELECT 1 FROM collection_docs cd WHERE cd.doc_id = d.id AND cd.collection_id = ?)');
     args.push(Number(p.collection));
   }
-  if (p.artigo) {
-    const [ck, art] = String(p.artigo).split('~');
+  const [ck, art] = String(p.artigo || '').split('~');
+  if (ck && art) { // formato «código~artigo»; um valor mal formado é ignorado em vez de dar erro
     where.push('EXISTS (SELECT 1 FROM articles a WHERE a.doc_id = d.id AND a.code_key = ? AND a.art = ?)');
     args.push(ck, art);
   }
