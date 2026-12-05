@@ -561,7 +561,8 @@ export function purge(ids) {
       const d = db.prepare('SELECT stored_name FROM documents WHERE id = ?').get(id);
       if (!d) continue;
       db.prepare('DELETE FROM search_meta WHERE rowid = ?').run(id);
-      db.prepare('DELETE FROM search_pages WHERE rowid BETWEEN ? AND ?').run(id * PAGE_BASE, id * PAGE_BASE + PAGE_BASE - 1);
+      const lo = id * PAGE_BASE; // só varre o índice se o documento tiver páginas (a consulta ao índice de texto é lenta)
+      if (db.prepare('SELECT 1 FROM search_pages_content WHERE id BETWEEN ? AND ? LIMIT 1').get(lo, lo + PAGE_BASE - 1)) db.prepare('DELETE FROM search_pages WHERE rowid BETWEEN ? AND ?').run(lo, lo + PAGE_BASE - 1);
       db.prepare('DELETE FROM documents WHERE id = ?').run(id);
       names.push(d.stored_name);
     }
@@ -1333,6 +1334,9 @@ export function addAnnotation(docId, a) {
     .run(docId, kind, Math.max(0, parseInt(a.page) || 0), quote, note, cleanRects(a.rects), HIGHLIGHT_COLORS.has(a.color) ? a.color : '', now()).lastInsertRowid);
 }
 export function updateAnnotation(id, a) {
+  const kind = db.prepare('SELECT kind FROM annotations WHERE id = ?').get(id)?.kind;
+  if (kind === 'excerpt' && !String(a.quote ?? '').trim()) throw new Error('Cole ou escreva o excerto a guardar.');
+  if (kind === 'note' && !String(a.note ?? '').trim()) throw new Error('Escreva a nota.');
   const n = Number(db.prepare('UPDATE annotations SET page = ?, quote = ?, note = ? WHERE id = ?')
     .run(Math.max(0, parseInt(a.page) || 0), String(a.quote ?? '').trim().slice(0, 8000), String(a.note ?? '').trim().slice(0, 4000), id).changes);
   // a categoria (cor do realce) só muda se vier no pedido: quem edita só o texto não a apaga

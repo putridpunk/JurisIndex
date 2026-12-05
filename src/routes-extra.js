@@ -60,7 +60,7 @@ export function mountExtra(app, c) {
     res.json({ paragraphs: paragraphs.slice(0, 5000), more: Math.max(0, paragraphs.length - 5000) });
   });
   app.put('/api/annotations/:id', (req, res) => {
-    if (!store.updateAnnotation(idParam(req), req.body)) throw httpErr(404, 'Anotação não encontrada.');
+    if (!tryMsg(() => store.updateAnnotation(idParam(req), req.body))) throw httpErr(404, 'Anotação não encontrada.');
     res.json({ updated: 1 });
   });
   app.delete('/api/annotations/:id', (req, res) => { store.deleteAnnotation(idParam(req)); res.status(204).end(); });

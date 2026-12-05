@@ -32,7 +32,7 @@ export function templateFields(body) {
  * Substitui os campos. Os que ficam vazios mantêm-se visíveis como [campo], para não passarem despercebidos.
  * @param values  { <key>: valor }
  */
-export function fillTemplate(body, values = {}, { today = new Date().toISOString().slice(0, 10) } = {}) {
+export function fillTemplate(body, values = {}, { today = new Date().toLocaleDateString('sv-SE') } = {}) {
   const missing = new Set();
   const text = String(body ?? '').replace(RE, (all, label, type) => {
     const key = keyOf(label.trim());
